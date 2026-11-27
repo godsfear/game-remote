@@ -31,6 +31,7 @@ from game_remote.panels import (
 )
 from game_remote.state import AppState
 from game_remote.user_settings import Language, save_user_settings
+from game_remote.voice import advice
 from game_remote.web import web_dir
 
 log = logging.getLogger(__name__)
@@ -210,6 +211,8 @@ def create_editor_app(state: AppState) -> FastAPI:
             "panels": [p.full() for p in store.panels.values()],
             # Panel id -> file name -> the time of the picture, for its address.
             "versions": {p.id: p.versions() for p in store.panels.values()},
+            # Panel id -> button id -> what is wrong with its voice command.
+            "voice": {p.id: advice(p.panel) for p in store.panels.values()},
             "errors": store.errors,
             "revision": store.revision,
         }
@@ -245,7 +248,8 @@ def create_editor_app(state: AppState) -> FastAPI:
             return JSONResponse({"error": short_error(exc)}, status_code=422)
         state.store.save(panel_id, panel)
         await state.hub.broadcast_panels()
-        return JSONResponse({"ok": True, "revision": state.store.revision})
+        reply = {"ok": True, "revision": state.store.revision, "voice": advice(panel)}
+        return JSONResponse(reply)
 
     @app.delete("/api/panels/{panel_id}")
     async def delete_panel(panel_id: str) -> dict:

@@ -90,6 +90,34 @@ def test_save_writes_the_file_and_normalises_keys(client, state):
     assert not (state.settings.panels_dir / "demo" / "panel.json.tmp").exists()
 
 
+def test_the_editor_is_told_what_is_wrong_with_voice_commands(client, state):
+    said = X4 | {
+        "buttons": [
+            {"id": "gear", "label": "Шасси", "keys": "KeyN", "voice": "[выпустить;]шасси"},
+            {
+                "id": "wheels",
+                "label": "Колёса",
+                "keys": "KeyG",
+                "voice": "шасси",
+                "reply": "Да;Есть",
+            },
+            {"id": "map", "label": "Карта", "keys": "KeyM"},
+        ]
+    }
+    saved = client.put("/api/panels/demo", json=said, headers=ORIGIN)
+    assert saved.status_code == 200
+    wrong = {"gear": [["same", "Колёса"]], "wheels": [["same", "Шасси"]]}
+    assert saved.json()["voice"] == wrong
+    # And again when the page is opened anew.
+    assert client.get("/api/panels").json()["voice"]["demo"] == wrong
+    on_disk = json.loads(panel_file(state, "demo").read_text(encoding="utf-8"))
+    assert on_disk["buttons"][1]["reply"] == "Да;Есть" and "voice" not in on_disk["buttons"][2]
+    # A command that cannot be said is refused, with what is wrong with it.
+    said["buttons"][0]["voice"] = "[выпустить шасси"
+    refused = client.put("/api/panels/demo", json=said, headers=ORIGIN)
+    assert refused.status_code == 422 and "not closed" in refused.json()["error"]
+
+
 def test_the_page_does_not_reload_after_its_own_save(client, state):
     revision = client.put("/api/panels/demo", json=X4, headers=ORIGIN).json()["revision"]
     assert not state.store.reload_if_changed()  # the watcher sees nothing new

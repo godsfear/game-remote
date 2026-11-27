@@ -117,6 +117,11 @@ summary { cursor: pointer; }
 #step-list button { order: 1; padding: 4px 9px; }
 #steps-field { margin-bottom: 12px; }
 .hint.warning { color: #ffcf7a; }
+/* What is wrong with the voice command of a button. */
+#voice { margin-bottom: 14px; }
+#voice .field { margin-top: 12px; }
+#voice-advice { color: #ffcf7a; }
+#voice-advice:empty { display: none; }
 #combo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #combo { flex: 1; min-width: 120px; padding: 9px 12px; border-radius: 9px; background: #171a22; border: 1px dashed var(--line); font-weight: 600; }
 #combo.missing { color: #ffcf7a; font-weight: 400; }

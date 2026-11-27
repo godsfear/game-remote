@@ -208,6 +208,24 @@
           </div>
           <p class="hint" data-i18n="editor.signHint"></p>
         </div>
+        <details id="voice">
+          <summary data-i18n="editor.voice"></summary>
+          <p class="hint" data-i18n="editor.voiceHint"></p>
+          <p class="hint warning" id="voice-window-hint" data-i18n="editor.voiceNeedsWindow" hidden></p>
+          <label class="field"><span data-i18n="editor.voiceCommand"></span>
+            <input id="voice-command" type="text" maxlength="120" autocomplete="off">
+          </label>
+          <p class="hint" data-i18n="editor.voiceCommandHint"></p>
+          <p id="voice-error" class="error-text" role="status" hidden></p>
+          <ul id="voice-advice"></ul>
+          <label class="field"><span id="voice-reply-label"></span>
+            <input id="voice-reply" type="text" maxlength="200" autocomplete="off">
+          </label>
+          <label class="field" id="voice-reply-off-field" hidden><span data-i18n="editor.voiceReplyOff"></span>
+            <input id="voice-reply-off" type="text" maxlength="200" autocomplete="off">
+          </label>
+          <p class="hint" data-i18n="editor.voiceReplyHint"></p>
+        </details>
         <div class="row">
           <button id="duplicate-button" type="button" class="quiet" data-i18n="editor.duplicate"></button>
           <button id="delete-button" type="button" class="quiet danger" data-i18n="editor.deleteButton"></button>

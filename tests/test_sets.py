@@ -107,6 +107,12 @@ def test_the_page_says_which_version_a_set_with_signs_needs(tmp_path):
     assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "large",)) == 0
     listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
     assert listed.splitlines()[-1].endswith("needs Game Remote 0.12.0 or newer")
+    # And the voice after that.
+    said = [{"id": "fire", "label": "Fire", "keys": "Space", "voice": "fire;open fire"}]
+    write_set(tmp_path / "voice", panel={**ELITE, "format": 5, "buttons": said})
+    assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "voice",)) == 0
+    listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
+    assert listed.splitlines()[-1].endswith("needs Game Remote 0.13.0 or newer")
 
 
 @pytest.mark.parametrize(

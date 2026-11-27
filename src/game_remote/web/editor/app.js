@@ -11,6 +11,7 @@ const IMAGE_MAX_SIDE = 512; // pictures are shrunk to this before upload
 const BACKGROUND_MAX_SIDE = 1920; // a background fills the whole phone screen
 const MAX_SCREENS = 8; // the PC accepts no more
 const MAX_SPAN = 4; // cells a button takes across or down, like on the PC
+const MAX_PHRASES = 24; // phrases one voice command stands for, like on the PC
 const GLOW = '#46d7ff'; // the glow a game gets when it is switched on
 const COLORS = ['#2b5fd9', '#7a4fd1', '#2f9e62', '#1f8a8a', '#c9822b', '#c44f6a', '#8a8f9c'];
 
@@ -34,7 +35,8 @@ const el = Object.fromEntries([
   'autostart', 'autostart-field', 'tile-thumb', 'tile-choose', 'tile-remove', 'sign-color',
   'sign-glow', 'sign-glow-on', 'sign-thumb', 'sign-choose', 'sign-own', 'sign-remove',
   'sign-dialog', 'sign-search', 'sign-groups', 'sign-none', 'sign-cancel', 'color-hint',
-  'button-size',
+  'button-size', 'voice-command', 'voice-error', 'voice-advice', 'voice-reply',
+  'voice-reply-label', 'voice-reply-off', 'voice-reply-off-field', 'voice-window-hint',
 ].map((id) => [id, document.getElementById(id)]));
 
 const store = {
@@ -52,6 +54,7 @@ let currentId = store.get(PANEL_STORE);
 let selectedId = null; // the button being edited
 let stepIndex = 0; // the step of its macro whose keys are shown and recorded
 let screen = 0; // the screen of the current game that the list and the preview show
+let voiceAdvice = {}; // panel id -> button id -> what is wrong with its voice command
 let keyLabels = new Map(); // key code -> short label
 let modifiers = [];
 let wide = false;
@@ -132,12 +135,27 @@ function setSaveState(state, detail = '') {
 
 // ---- loading and saving ----------------------------------------------------
 
+// What is wrong with the way a voice command is written, as the PC judges it
+// too: 'brackets' (a "[" is not closed, or stands inside another), 'many' (it
+// stands for more phrases than the PC takes), or nothing.
+function voiceTrouble(text) {
+  if (!/^(?:[^[\]]|\[[^[\]]*\])*$/.test(text)) return 'brackets';
+  // A ";" outside the brackets divides phrases; every "[a;b]" multiplies them.
+  const count = text.split(/;(?![^[]*\])/).reduce((sum, phrase) => (
+    sum + (phrase.match(/\[[^[\]]*\]/g) || []).reduce((ways, part) => ways * part.split(';').length, 1)
+  ), 0);
+  return count > MAX_PHRASES ? 'many' : '';
+}
+// A voice command the PC takes: written right, and with a word to say.
+const saidRight = (text) => !voiceTrouble(text) && /[\p{L}\p{N}]/u.test(text);
+
 function takePanels(data) {
   // A game whose changes did not reach the PC keeps what the page has.
   const unsaved = new Map(panels.filter((panel) => dirty.has(panel.id)).map((panel) => [panel.id, panel]));
   panels = data.panels.map((panel) => unsaved.get(panel.id) || panel);
   panelErrors = data.errors;
   versions = data.versions || {};
+  voiceAdvice = data.voice || {};
   revision = data.revision;
   if (!currentPanel()) currentId = panels[0]?.id || null;
   if ((selectedButton()?.screen || 0) !== currentScreen()) selectedId = null;
@@ -205,6 +223,10 @@ function forFile(panel) {
       screen: button.screen || 0,
       width: button.width || 1,
       height: button.height || 1,
+      // A command that is written wrong is kept back until it is right.
+      voice: saidRight(button.voice || '') ? button.voice.trim() : null,
+      reply: (button.reply || '').trim() || null,
+      reply_off: (button.type === 'toggle' && (button.reply_off || '').trim()) || null,
     })),
   };
 }
@@ -238,6 +260,7 @@ async function writeChanges() {
       try {
         const result = await api(`/api/panels/${id}`, { method: 'PUT', body: forFile(panel) });
         revision = result.revision;
+        voiceAdvice[id] = result.voice || {};
       } catch (error) {
         if (error.status !== 404) failed.push(id); // 404: the game was deleted meanwhile
         problem = error.message;
@@ -247,6 +270,7 @@ async function writeChanges() {
     for (const id of failed) dirty.add(id);
   }
   setSaveState(problem ? 'error' : 'saved', problem);
+  fillVoiceAdvice(); // the PC said what it thinks of the commands as they are now
 }
 
 // ---- games -----------------------------------------------------------------
@@ -687,6 +711,30 @@ function fillButtonForm() {
     const cells = button[choice.parentElement.dataset.side] || 1;
     choice.setAttribute('aria-pressed', String(Number(choice.textContent) === cells));
   }
+  fillVoice(button);
+}
+
+// The voice of a button: the command that presses it and what the program
+// answers. An empty field shows what is said without it: the label.
+function fillVoice(button) {
+  const toggle = button.type === 'toggle';
+  const fields = [['voice-command', 'voice'], ['voice-reply', 'reply'], ['voice-reply-off', 'reply_off']];
+  for (const [id, field] of fields) {
+    if (document.activeElement !== el[id]) el[id].value = button[field] || '';
+    el[id].placeholder = id === 'voice-command' ? button.label.toLowerCase() : button.label;
+  }
+  el['voice-reply-label'].textContent = t(toggle ? 'editor.voiceReplyOn' : 'editor.voiceReply');
+  el['voice-reply-off-field'].hidden = !toggle;
+  el['voice-window-hint'].hidden = Boolean(currentPanel().window);
+  const trouble = (button.voice || '').trim() ? voiceTrouble(button.voice) : '';
+  el['voice-error'].hidden = !trouble;
+  el['voice-error'].textContent = t(trouble === 'many' ? 'editor.voiceMany' : 'editor.voiceBrackets');
+  fillVoiceAdvice();
+}
+
+function fillVoiceAdvice() {
+  const notes = voiceAdvice[currentId]?.[selectedId] || [];
+  el['voice-advice'].replaceChildren(...notes.map(([what, name]) => node('li', '', t(`voice.${what}`, { name }))));
 }
 
 // The steps of a macro. A click on a step shows its keys in the field below,
@@ -1367,6 +1415,14 @@ for (const choice of el['button-type'].children) {
   });
 }
 el['add-step'].addEventListener('click', addStep);
+for (const [id, field] of [['voice-command', 'voice'], ['voice-reply', 'reply'], ['voice-reply-off', 'reply_off']]) {
+  el[id].addEventListener('input', () => {
+    const button = selectedButton();
+    button[field] = el[id].value;
+    fillVoice(button);
+    if (ready(button)) changed();
+  });
+}
 el['toggle-on'].addEventListener('change', () => {
   const button = selectedButton();
   button.on = el['toggle-on'].checked;

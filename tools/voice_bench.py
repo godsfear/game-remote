@@ -17,8 +17,9 @@ apart (``PLAN.md``, "After 0.12: voice commands"). Run it with
 The name before the colon is the button; several lines may name one button.
 
     --rounds 3          every command is asked for three times, in turn
-    --free              nothing is asked for: say what you like, and see what
-                        is taken for a command (other talk should be taken for none)
+    --free 15           nothing is asked for: say what you like, fifteen times, a
+                        sentence at a time, and see what is taken for a command
+                        (other talk should be taken for none)
     --key rctrl         the key to hold while speaking (a name below or a number)
     --device 3          the microphone (--devices lists them)
     --keep FOLDER       every take is saved there as a WAV, named by its command
@@ -43,7 +44,16 @@ RATE = 16000
 # A command is heard when it is this like what was said, and this much more
 # like it than the next one. Both are to be found by trial.
 LEAST, LEAD = 0.75, 0.1
-KEYS = {"rctrl": 0xA3, "ralt": 0xA5, "rshift": 0xA1, "caps": 0x14, "mouse4": 0x05, "mouse5": 0x06}
+# The keys to hold while speaking: what --key says, the code of Windows, and
+# what the person at the microphone is told to hold.
+KEYS = {
+    "rctrl": (0xA3, "правый Ctrl"),
+    "ralt": (0xA5, "правый Alt"),
+    "rshift": (0xA1, "правый Shift"),
+    "caps": (0x14, "Caps Lock"),
+    "mouse4": (0x05, "боковую кнопку мыши «назад»"),
+    "mouse5": (0x06, "боковую кнопку мыши «вперёд»"),
+}
 
 
 def words(text: str) -> str:
@@ -64,14 +74,20 @@ def read_commands(path: Path) -> list[tuple[str, str]]:
     return [(button.strip(), words(phrase)) for button, phrase in pairs if words(phrase)]
 
 
-def best(heard: str, commands: list[tuple[str, str]]) -> tuple[str | None, float]:
-    """The button whose command was said, or None, and how like it was."""
+def best(heard: str, commands, inside: bool = False) -> tuple[str | None, float]:
+    """The button whose command was said, or None, and how like it was. With
+    ``inside`` a command counts when it stands among other words: then it is
+    looked for in every run of as many words as it has."""
     heard = plain(heard)
     if not heard:
         return None, 0.0
+    said = heard.split()
     marks: dict[str, float] = {}
     for button, phrase in commands:
-        mark = difflib.SequenceMatcher(None, heard, plain(phrase)).ratio()
+        phrase = plain(phrase)
+        size = len(phrase.split()) if inside else len(said)
+        runs = {" ".join(said[at : at + size]) for at in range(max(1, len(said) - size + 1))}
+        mark = max(difflib.SequenceMatcher(None, run, phrase).ratio() for run in runs)
         marks[button] = max(mark, marks.get(button, 0.0))
     first, second = (sorted(marks.items(), key=lambda item: -item[1]) + [(None, 0.0)])[:2]
     sure = first[1] >= LEAST and first[1] - second[1] >= LEAD
@@ -125,17 +141,34 @@ class Sherpa:
         return self.recognizer.get_result(stream)
 
 
+# The commonest words of Russian talk. Given to Vosk next to the commands, they
+# are what it takes other talk for: without them it has only commands to choose of.
+OTHER = (
+    "и в не на я что он с как а то все она так его но да ты к у же вы за бы по только "
+    "мне было вот от меня еще нет о из ему теперь когда даже ну ли если уже или ни быть "
+    "был него до вас опять вам ведь там потом себя ничего ей может они тут где есть надо "
+    "для мы тебя их чем была сам без будто чего раз тоже себе под будет тогда кто этот "
+    "того потому этого какой совсем здесь этом один почти мой тем чтобы сейчас были куда "
+    "зачем всех никогда можно при наконец два об другой хоть после над больше тот через "
+    "эти нас про всего них какая много разве три эту моя хорошо свою этой перед иногда "
+    "лучше чуть том нельзя такой им более всегда конечно всю между давай пока очень это"
+)
+
+
 class Vosk:
-    """Vosk with the commands as its whole grammar: it writes only their words."""
+    """Vosk with the commands as its whole grammar: it writes only their words.
+    With ``other`` it has common words too, to take other talk for."""
 
-    name = "vosk+список"
-
-    def __init__(self, folder: Path, commands):
+    def __init__(self, folder: Path, commands, other: bool = False):
         import vosk
 
+        self.name = "vosk+прочие слова" if other else "vosk+список"
         vosk.SetLogLevel(-1)
         model = vosk.Model(str(next(folder.rglob("am")).parent))
         phrases = sorted({phrase for _, phrase in commands})
+        if other:
+            taken = {word for phrase in phrases for word in phrase.split()}
+            phrases = [*phrases, *(word for word in OTHER.split() if word not in taken)]
         # A word the model does not know is dropped from the phrase without a word.
         words = sorted({word for phrase in phrases for word in phrase.split()})
         self.unknown = [word for word in words if model.vosk_model_find_word(word) < 0]
@@ -166,12 +199,14 @@ def write_wav(path: Path, sound: numpy.ndarray) -> None:
         file.writeframes((sound * 32767).astype(numpy.int16).tobytes())
 
 
-def takes_of_microphone(key: int, device, asked):
+def takes_of_microphone(key: int, key_name: str, device, asked):
     """(what was asked for, the sound) of every take: one take is what the
     microphone hears while the key is held, and a moment before."""
     import sounddevice
 
     held = lambda: ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000  # noqa: E731
+    microphone = sounddevice.query_devices(device, "input")["name"]
+    print(f"Микрофон: {microphone}. Говорить, пока зажат {key_name}. Проб: {len(asked)}.")
     before: collections.deque = collections.deque(maxlen=8)  # about a quarter of a second
     taken: list[numpy.ndarray] = []
     state = {"on": False}
@@ -182,25 +217,30 @@ def takes_of_microphone(key: int, device, asked):
     with sounddevice.InputStream(
         samplerate=RATE, channels=1, dtype="float32", blocksize=512, device=device, callback=listen
     ):
-        for wanted in asked:
-            print(
-                f"\nСкажите: «{wanted}»" if wanted else "\nГоворите",
-                "— держите клавишу, пока говорите.",
-                flush=True,
-            )
+        for number, wanted in enumerate(asked, 1):
+            what = f"Скажите: «{wanted}»" if wanted else "Скажите что угодно, одну фразу"
+            print(f"\n{number} из {len(asked)}. {what} — зажмите {key_name}, пока говорите.")
+            waited = time.monotonic()
             while not held():
                 time.sleep(0.01)
+                if time.monotonic() - waited > 20:  # nothing is heard without the key
+                    print(f"  жду: {key_name} не нажат. Другую клавишу задаёт --key.", flush=True)
+                    waited = time.monotonic()
             taken[:] = list(before)
             state["on"] = True
+            print("  ● слушаю…", flush=True)
             while held():
                 time.sleep(0.01)
             time.sleep(0.15)  # the end of the word comes after the finger
             state["on"] = False
             sound = numpy.concatenate(taken) if taken else numpy.zeros(0, dtype=numpy.float32)
             if len(sound) < RATE // 4:
-                print("  слишком коротко, пропущено")
+                print("  слишком коротко: держите клавишу всё время, пока говорите")
                 continue
-            print(f"  {len(sound) / RATE:.1f} с, громкость {float(numpy.abs(sound).max()):.2f}")
+            loud = float(numpy.abs(sound).max())
+            print(f"  {len(sound) / RATE:.1f} с, громкость {loud:.2f}")
+            if loud < 0.02:
+                print("  микрофон почти молчит: тот ли он? Список даёт --devices, выбор --device.")
             yield wanted, sound
 
 
@@ -213,7 +253,7 @@ def main() -> None:
     parser.add_argument("--sherpa", type=Path)
     parser.add_argument("--vosk", type=Path)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--free", action="store_true")
+    parser.add_argument("--free", type=int, nargs="?", const=15, default=0)
     parser.add_argument("--key", default="rctrl")
     parser.add_argument("--device", type=int)
     parser.add_argument("--devices", action="store_true")
@@ -228,18 +268,15 @@ def main() -> None:
     if not args.commands:
         parser.error("нужен файл команд")
     commands = read_commands(args.commands)
-    phrase_of = {
-        button: phrase for button, phrase in reversed(commands)
-    }  # the first line of a button is asked for
+    phrase_of: dict[str, str] = {}  # the first line of a button is asked for
+    for button, phrase in commands:
+        phrase_of.setdefault(button, phrase)
 
     engines = []
     if args.sherpa:
-        engines += [
-            Sherpa(args.sherpa, commands, hints=False),
-            Sherpa(args.sherpa, commands, hints=True),
-        ]
+        engines.append(Sherpa(args.sherpa, commands, hints=True))
     if args.vosk:
-        engines.append(Vosk(args.vosk, commands))
+        engines += [Vosk(args.vosk, commands, other=True), Vosk(args.vosk, commands)]
         if engines[-1].unknown:
             print("Vosk не знает слов:", ", ".join(engines[-1].unknown), "— из команд они выпадут.")
     if not engines:
@@ -248,17 +285,18 @@ def main() -> None:
     if args.wav:
         takes = ((path.stem.rsplit("-", 1)[0], read_wav(path)) for path in args.wav)
     else:
-        key = KEYS.get(args.key) or int(args.key, 0)
-        asked = (
-            iter(lambda: None, 0)
-            if args.free
-            else [phrase_of[b] for _ in range(args.rounds) for b in phrase_of]
-        )
-        takes = takes_of_microphone(key, args.device, asked)
+        key, key_name = KEYS.get(args.key) or (int(args.key, 0), f"клавишу {args.key}")
+        asked = [phrase_of[b] for _ in range(args.rounds) for b in phrase_of]
+        if args.free:
+            asked = [None] * args.free
+        takes = takes_of_microphone(key, key_name, args.device, asked)
     button_of = {plain(phrase): button for button, phrase in commands}
 
-    # engine -> the takes it heard: (what was said, what it took that for, milliseconds)
-    heard: dict[str, list] = {engine.name: [] for engine in engines}
+    # What is heard is taken for a command in two ways: when it is the command
+    # and nothing else, or when the command stands among other words.
+    ways = {"целиком": False, "в речи": True}
+    # engine and way -> the takes: (what was said, what it was taken for, milliseconds)
+    heard: dict[str, list] = {f"{engine.name}, {way}": [] for engine in engines for way in ways}
     count = 0
     try:
         for wanted, sound in takes:
@@ -272,11 +310,13 @@ def main() -> None:
                 start = time.perf_counter()
                 text = engine.hear(sound)
                 spent = (time.perf_counter() - start) * 1000
-                button, mark = best(text, commands)
-                heard[engine.name].append((said, button, spent))
-                sign = " " if said is None else ("+" if button == said else "-")
-                taken = f"{button or 'ничего'} ({mark:.2f})"
-                print(f"  {sign} {engine.name:17} «{text}» → {taken}, {spent:.0f} мс")
+                for way, inside in ways.items():
+                    button, mark = best(text, commands, inside)
+                    heard[f"{engine.name}, {way}"].append((said, button, spent))
+                    sign = " " if said is None else ("+" if button == said else "-")
+                    taken = f"{button or 'ничего'} ({mark:.2f})"
+                    if not inside:  # the other way shows in the count at the end
+                        print(f"  {sign} {engine.name:17} «{text}» → {taken}, {spent:.0f} мс")
     except KeyboardInterrupt:
         pass
 
@@ -291,7 +331,7 @@ def main() -> None:
         )
         pressed = sum(button is not None for said, button, _ in rows if not said)
         mean = sum(spent for *_, spent in rows) / len(rows)
-        line = f"{name:17} верно {right} из {len(known)}" if known else f"{name:17}"
+        line = f"{name:26} верно {right} из {len(known)}" if known else f"{name:26}"
         if len(rows) > len(known):
             line += (
                 f"; посторонняя речь принята за команду {pressed} раз из {len(rows) - len(known)}"

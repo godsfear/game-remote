@@ -262,7 +262,10 @@ def test_keys_are_normalised_modifiers_first():
         {"name": "x", "buttons": [{"id": "a", "keys": "KeyA", "color": "red"}]},
         {"name": "x", "buttons": [], "columns": 0},
         {"name": "x", "buttons": [], "macro": "anything"},
-        {"name": "x", "buttons": [], "format": 5},
+        {"name": "x", "buttons": [], "format": 6},
+        {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "[шасси"}]},
+        {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "↔"}]},
+        {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "reply_off": "Нет"}]},
         {"name": "x", "format": 4, "buttons": [{"id": "a", "keys": "KeyA", "width": 0}]},
         {"name": "x", "format": 4, "buttons": [{"id": "a", "keys": "KeyA", "height": 5}]},
         # A sign: of the library or a picture with a clear background, and nothing else.
@@ -601,7 +604,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     After that write the new picture of the files here. (Toggles came in 0.6.0 without it, and 0.5.0
     answers them with "buttons.0.type: Input should be".)"""
     image = r"pattern=^[A-Za-z0-9_-][A-Za-z0-9_. -]{0,80}\.(png|jpg|jpeg|webp)$"
-    assert FORMAT == 4
+    assert FORMAT == 5
     # The signs that ship with the program are a part of the format: a set
     # names them, and the program before a new sign does not have it.
     signs = "\n".join(sorted(sign_names()))
@@ -615,10 +618,13 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "Button.keys": "",
         "Button.label": "maxLength=40",
         "Button.on": "",
+        "Button.reply": "maxLength=200",
+        "Button.reply_off": "maxLength=200",
         "Button.screen": "exclusiveMaximum=8 minimum=0",
         "Button.sign": "",
         "Button.steps": "maxItems=20",
         "Button.type": "enum=['tap', 'hold', 'toggle', 'macro']",
+        "Button.voice": "maxLength=120",
         "Button.width": "maximum=4 minimum=1",
         "Step": "",
         "Step.hold": "maximum=5000 minimum=1",
@@ -628,7 +634,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "buttons": "maxItems=200",
         "columns": "maximum=8 minimum=1",
         "cover": image,
-        "format": "enum=[1, 2, 3, 4]",
+        "format": "enum=[1, 2, 3, 4, 5]",
         "language": "pattern=^[a-z]{2}$",
         "name": "maxLength=60 minLength=1",
         "screens": "maxItems=8 maxLength=24 minLength=1",
@@ -642,7 +648,10 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     assert picture(Translation) == {
         "labels": "maxLength=40",
         "name": "maxLength=60 minLength=1",
+        "reply": "maxLength=200",
+        "reply_off": "maxLength=200",
         "screens": "maxLength=24 minLength=1",
+        "voice": "maxLength=120",
     }
 
 
@@ -750,6 +759,78 @@ def test_a_button_takes_more_than_one_cell(tmp_path):
             with pytest.raises(ValueError, match='more than one cell says "format": 4'):
                 read_set(write_set(tmp_path / "old", large | silent))
         assert read_set(write_set(tmp_path / "new", large | {"format": 4}))
+
+
+VOICED = MINIMAL | {
+    "buttons": [
+        {"id": "gear", "label": "Gear", "keys": "KeyN", "type": "toggle"}
+        | {"voice": "[lower;]gear", "reply": "Gear down;Wheels down", "reply_off": "Gear up"},
+        {"id": "map", "label": "Map", "keys": "KeyM", "reply": "Map"},
+        {"id": "scan", "label": "Scan", "keys": "KeyV"},
+    ],
+}
+
+
+def test_a_button_has_a_voice_command_and_answers(tmp_path):
+    panel = Panel.model_validate(VOICED)
+    assert panel.needs_format() == 5
+    # The file holds them as they were written, and only where they are.
+    written = json.loads(panel_text(panel))
+    assert written == {"format": FORMAT} | VOICED
+    # The phone draws the panel without them: the voice is heard on the PC.
+    write_panel(tmp_path, "x4", written)
+    store = PanelStore(tmp_path)
+    store.load()
+    shown = store.panels["x4"].public()["buttons"][0]
+    assert not {"voice", "reply", "reply_off"} & set(shown)
+
+    # A file written by hand that has any of them says its format.
+    # An answer that is empty is a field the program before the voice does not know.
+    for new in ({"voice": "gear"}, {"reply": "Done"}, {"reply": ""}):
+        spoken = MINIMAL | {"buttons": [{"id": "a", "keys": "KeyA"} | new]}
+        for silent in ({}, {"format": 4}):
+            with pytest.raises(ValueError, match='voice command or a reply says "format": 5'):
+                read_set(write_set(tmp_path / "old", spoken | silent))
+        assert read_set(write_set(tmp_path / "new", spoken | {"format": 5}))
+
+
+def test_a_set_has_its_voice_in_every_language(tmp_path):
+    russian = {
+        "labels": {"gear": "Шасси"},
+        "voice": {"gear": "[выпустить;]шасси"},
+        "reply": {"gear": "Шасси выпущены", "map": "Карта"},
+        "reply_off": {"gear": "Шасси убраны"},
+    }
+    english = VOICED | {"format": 5, "language": "en"}
+    shared = read_set(write_set(tmp_path / "set", english, ru=russian))
+    gear, chart, scan = shared.in_language("ru").buttons
+    assert (gear.label, gear.voice) == ("Шасси", "[выпустить;]шасси")
+    assert (gear.reply, gear.reply_off) == ("Шасси выпущены", "Шасси убраны")
+    # What a language does not have is not said in another one: the label is.
+    assert (chart.label, chart.voice, chart.reply) == ("Map", None, "Карта")
+    assert (scan.voice, scan.reply) == (None, None)
+    assert shared.in_language("en").buttons[0].voice == "[lower;]gear"
+
+    wrong = [
+        ({"voice": {"nowhere": "шасси"}}, "the panel has no button 'nowhere'"),
+        ({"voice": {"gear": "[шасси"}}, "not closed"),
+        (
+            {"reply_off": {"map": "Карта убрана"}},
+            '"reply_off" is for a button of the type "toggle"',
+        ),
+    ]
+    for texts, said in wrong:
+        with pytest.raises(ValueError, match=f"panel.ru.json: .*{said}"):
+            read_set(write_set(tmp_path / "wrong", english, ru=texts))
+    # A set whose translation alone has the voice says its format all the same.
+    plain = MINIMAL | {"language": "en", "buttons": [{"id": "gear", "keys": "KeyN"}]}
+    with pytest.raises(
+        ValueError, match='panel.ru.json: a set with voice commands says "format": 5'
+    ):
+        read_set(write_set(tmp_path / "silent", plain, ru={"voice": {"gear": "шасси"}}))
+    assert read_set(
+        write_set(tmp_path / "said", plain | {"format": 5}, ru={"voice": {"gear": "шасси"}})
+    )
 
 
 def test_a_set_that_cannot_be_moved_in_leaves_no_draft(tmp_path, monkeypatch):

@@ -1237,7 +1237,7 @@ async function main() {
     const [first, second] = fileOfGame().buttons;
     return first.width === 2 && first.height === 2 && !('width' in second) && !('height' in second);
   }));
-  ok('and the file says the format that has such buttons', fileOfGame().format === 4);
+  ok('and the file says a format that has such buttons', fileOfGame().format >= 4);
   for (const [name, view, grid] of [['the phone', page, '#grid'], ['the preview', desk, '#preview']]) {
     ok(`${name} draws the button over two cells across and two down`, await until(() => large(view, grid)));
   }
@@ -1279,6 +1279,62 @@ async function main() {
     const { buttons: [first, second] } = await tiles(page, '#grid');
     return Math.abs(first.top - second.top) < 1 && Math.abs(first.width - second.width) < 1;
   }));
+
+  // ---- the voice of a button --------------------------------------------------
+  // A button has a command that presses it by voice, and answers of the program.
+  const voiced = () => fileOfGame().buttons[0];
+  await desk.locator('#button-list li').first().click();
+  await desk.locator('#voice summary').click();
+  ok('an empty command shows what is said without it: the label',
+    (await desk.locator('#voice-command').getAttribute('placeholder')) === 'карта'
+    && (await desk.locator('#voice-reply').getAttribute('placeholder')) === 'Карта');
+  ok('a button that is no toggle has one answer', await desk.locator('#voice-reply-off-field').isHidden()
+    && (await desk.locator('#voice-reply-label').textContent()) === 'Ответ программы');
+  ok('a game with a window is not told that the voice needs one', await desk.locator('#voice-window-hint').isHidden());
+  await desk.fill('#voice-command', '[открыть;]карта');
+  await desk.fill('#voice-reply', 'Карта открыта;Открываю карту');
+  ok('the command and the answers of a button are saved as they are written', await until(() => (
+    voiced().voice === '[открыть;]карта' && voiced().reply === 'Карта открыта;Открываю карту'
+  )));
+  ok('and the file says the format that has the voice', fileOfGame().format === 5);
+  ok('a command that is written right has nothing said against it',
+    await desk.locator('#voice-error').isHidden() && (await desk.locator('#voice-advice li').count()) === 0);
+  await desk.fill('#voice-command', '[открыть карта');
+  ok('a command with a bracket left open is said to be wrong', await desk.locator('#voice-error').isVisible());
+  ok('and is kept out of the file, which stays whole', await until(() => !('voice' in voiced()) && voiced().reply));
+  await desk.fill('#voice-command', '[а;б][в;г][д;е][ж;з][и;к]');
+  ok('a command that stands for too many phrases is said to be so',
+    (await desk.locator('#voice-error').textContent()).includes('24'));
+  await desk.fill('#button-label', 'Карта мира');
+  ok('and is kept out of the file, which takes the other changes', await until(() => (
+    voiced().label === 'Карта мира' && !('voice' in voiced())
+  )));
+  await desk.fill('#button-label', 'Карта');
+  await desk.fill('#voice-command', 'связь');
+  ok('the editor warns of a command that another button has', await until(async () => (
+    (await desk.locator('#voice-advice').textContent()).includes('Та же команда у кнопки «Связь»')
+  )));
+  await desk.fill('#voice-command', 'карта 2');
+  ok('and of a number written in figures, in place of the warning before', await until(async () => {
+    const said = await desk.locator('#voice-advice').textContent();
+    return said.includes('цифрами') && !said.includes('Связь');
+  }));
+  await desk.locator('#button-type [data-type="toggle"]').click();
+  ok('a toggle has an answer for turning off too', await desk.locator('#voice-reply-off-field').isVisible()
+    && (await desk.locator('#voice-reply-label').textContent()) === 'Ответ при включении');
+  await desk.fill('#voice-reply-off', 'Карта закрыта');
+  ok('which is saved with it', await until(() => voiced().reply_off === 'Карта закрыта'));
+  await desk.locator('#button-type [data-type="tap"]').click();
+  ok('a button that is a toggle no more keeps one answer in the file', await until(() => (
+    !('reply_off' in voiced()) && voiced().reply === 'Карта открыта;Открываю карту'
+  )));
+  await desk.fill('#voice-command', '');
+  await desk.fill('#voice-reply', '');
+  ok('a button whose voice is taken away is saved without it', await until(() => (
+    !('voice' in voiced()) && !('reply' in voiced()) && !('reply_off' in voiced())
+  )));
+  ok('and nothing is said against it then', await until(async () => (await desk.locator('#voice-advice li').count()) === 0));
+  await shot(desk, 'pc-editor-voice', { fullPage: true });
 
   // ---- one language for all devices -----------------------------------------
   await desk.selectOption('#language', 'en');
