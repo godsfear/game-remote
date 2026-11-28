@@ -37,6 +37,8 @@ const el = Object.fromEntries([
   'sign-dialog', 'sign-search', 'sign-groups', 'sign-none', 'sign-cancel', 'color-hint',
   'button-size', 'voice-command', 'voice-error', 'voice-advice', 'voice-reply',
   'voice-reply-label', 'voice-reply-off', 'voice-reply-off-field', 'voice-window-hint',
+  'voice-on', 'voice-body', 'voice-state', 'voice-model', 'voice-model-text', 'voice-fetch',
+  'voice-key', 'voice-microphone', 'voice-answer', 'voice-speaker', 'voice-last',
 ].map((id) => [id, document.getElementById(id)]));
 
 const store = {
@@ -1292,7 +1294,7 @@ function renderStatus(status) {
 
   el.recent.replaceChildren(...status.recent.slice(0, 6).map((press) => {
     const what = node('span', '', `${press.panel} · ${press.button}`);
-    what.append(node('span', 'keys', press.keys));
+    what.append(node('span', 'keys', press.voice ? `${press.keys} · ${t('editor.byVoice')}` : press.keys));
     const sent = t(press.light ? 'editor.lightOnly' : 'editor.sent');
     // A macro that began and was ended by the PC is not a press that was refused.
     const refused = t(press.stopped ? 'editor.stopped' : 'editor.rejected');
@@ -1302,9 +1304,68 @@ function renderStatus(status) {
     return li;
   }));
   if (!status.recent.length) el.recent.append(node('li', 'empty', t('editor.noRecent')));
+  showVoice(status.voice);
 
   // The panel files changed without this page: someone edited them by hand.
   if (status.revision !== revision && !dirty.size && !saving) loadPanels().catch(() => {});
+}
+
+// ---- the voice --------------------------------------------------------------
+
+// What the voice does now, as the PC tells it: whether it listens, how the
+// model comes, and what was heard last.
+function showVoice(voice) {
+  const megabytes = (bytes) => Math.round(bytes / 1048576);
+  const { state, model } = voice;
+  el['voice-body'].hidden = state === 'off';
+  const calm = ['no_model', 'fetching', 'starting'].includes(state);
+  el['voice-state'].className = calm ? 'waiting' : (['no_microphone', 'failed'].includes(state) ? 'bad' : '');
+  el['voice-state'].textContent = t(`voiceState.${state}`, {
+    detail: voice.detail, got: megabytes(model.fetched), size: megabytes(model.size),
+  });
+  el['voice-model'].hidden = !['no_model', 'fetching'].includes(state);
+  el['voice-fetch'].disabled = state === 'fetching';
+  const why = state === 'no_model' && voice.detail ? ` ${t('editor.voiceNoModel', { detail: voice.detail })}` : '';
+  el['voice-model-text'].textContent = t('editor.voiceModel', { size: megabytes(model.size), from: model.from }) + why;
+  const last = voice.last;
+  el['voice-last'].hidden = !last;
+  if (!last) return;
+  const [panelId, buttonId] = last.button || [];
+  const button = panels.find((panel) => panel.id === panelId)?.buttons.find((one) => one.id === buttonId);
+  let outcome = t('editor.voiceNothing');
+  if (!last.game) outcome = t('editor.voiceNoGame');
+  else if (button) {
+    const why = last.reason === 'stopped' ? t('editor.stopped') : last.reason && t(`reason.${last.reason}`);
+    outcome = why ? `${button.label || button.id}: ${why}` : (button.label || button.id);
+  }
+  el['voice-last'].textContent = t('editor.voiceHeard', { text: last.text || '…', outcome });
+}
+
+// The choices of the voice: the key to hold while speaking, and the microphone.
+async function loadVoice() {
+  const [offered, chosen] = await Promise.all([api('/api/voice'), api('/api/settings')]);
+  const option = (value, text) => { const one = node('option', '', text); one.value = value; return one; };
+  // The device that is chosen stays in its list while it is turned off: it
+  // is used again as soon as it is there.
+  const devices = (there, ours) => [
+    option('', t('editor.voiceMicrophoneDefault')),
+    ...there.map((name) => option(name, name)),
+    ...(ours && !there.includes(ours) ? [option(ours, t('editor.voiceAway', { name: ours }))] : []),
+  ];
+  el['voice-key'].replaceChildren(...offered.keys.map((key) => option(key, t(`voiceKey.${key}`))));
+  el['voice-microphone'].replaceChildren(...devices(offered.microphones, chosen.voice_microphone));
+  el['voice-speaker'].replaceChildren(...devices(offered.speakers, chosen.voice_speaker));
+  el['voice-on'].checked = chosen.voice;
+  el['voice-key'].value = chosen.voice_key;
+  el['voice-microphone'].value = chosen.voice_microphone;
+  el['voice-answer'].value = chosen.voice_reply;
+  el['voice-speaker'].value = chosen.voice_speaker;
+  showVoice(offered);
+}
+
+async function chooseVoice(body) {
+  await api('/api/settings', { method: 'PUT', body });
+  await refresh();
 }
 
 async function refresh() {
@@ -1516,6 +1577,16 @@ el['copy-link'].addEventListener('click', report(copyLink));
 el.rotate.addEventListener('click', () => { wide = !wide; renderPreview(); });
 el.address.addEventListener('change', showQr);
 el['show-qr'].addEventListener('click', () => { showQrAnyway = !showQrAnyway; renderConnect(); });
+el['voice-on'].addEventListener('change', report(() => chooseVoice({ voice: el['voice-on'].checked })));
+el['voice-key'].addEventListener('change', report(() => chooseVoice({ voice_key: el['voice-key'].value })));
+el['voice-answer'].addEventListener('change', report(() => chooseVoice({ voice_reply: el['voice-answer'].value })));
+el['voice-speaker'].addEventListener('change', report(() => chooseVoice({ voice_speaker: el['voice-speaker'].value })));
+el['voice-microphone'].addEventListener('change', report(() => (
+  chooseVoice({ voice_microphone: el['voice-microphone'].value })
+)));
+el['voice-fetch'].addEventListener('click', report(async () => {
+  showVoice(await api('/api/voice/model', { method: 'POST' }));
+}));
 el['open-folder'].addEventListener('click', report(() => api('/api/open-panels-folder', { method: 'POST' })));
 el.release.addEventListener('click', report(() => api('/api/release-keys', { method: 'POST' }).then(refresh)));
 el.quit.addEventListener('click', () => api('/api/quit', { method: 'POST' }).then(refresh, refresh));
@@ -1542,6 +1613,7 @@ function useLanguage(language) {
   if (panels.length || Object.keys(panelErrors).length) renderAll();
   renderConnect();
   loadLinks().catch(() => {});
+  loadVoice().catch(() => {}); // its lists are made of words of the language
   refresh();
 }
 
@@ -1554,6 +1626,7 @@ async function start() {
     showAutostart(chosen.autostart);
   } catch { /* keep the browser's language */ }
   applyTexts();
+  loadVoice().catch(() => {});
   buildColors();
   const keys = await api('/api/keys');
   keyLabels = new Map(keys.keys.map((key) => [key.code, key.label]));

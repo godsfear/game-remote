@@ -34,6 +34,11 @@ class InputController:
     def held_keys(self) -> set[str]:
         return {k for k, n in self._counts.items() if n > 0} | self._stuck
 
+    def is_down(self, key: str | None) -> bool:
+        """Whether the program itself holds the key down now. Asked from
+        another thread too, so nothing is gone through here."""
+        return self._counts.get(key, 0) > 0 or key in self._stuck
+
     def _press(self, combo: Combo) -> None:
         fresh = [key for key in combo.keys if self._counts[key] == 0]
         if fresh:

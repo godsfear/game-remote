@@ -55,6 +55,37 @@
           </details>
         </div>
       </section>
+      <section id="voice-card">
+        <h2 data-i18n="editor.voice"></h2>
+        <label><input id="voice-on" type="checkbox"> <span data-i18n="editor.voiceOn"></span></label>
+        <p class="hint" data-i18n="editor.voiceAbout"></p>
+        <div id="voice-body" hidden>
+          <p id="voice-state" role="status"></p>
+          <div id="voice-model" hidden>
+            <p class="hint" id="voice-model-text"></p>
+            <button id="voice-fetch" type="button" data-i18n="editor.voiceFetch"></button>
+          </div>
+          <label class="field"><span data-i18n="editor.voiceKey"></span>
+            <select id="voice-key"></select>
+          </label>
+          <p class="hint" data-i18n="editor.voiceKeyHint"></p>
+          <label class="field"><span data-i18n="editor.voiceMicrophone"></span>
+            <select id="voice-microphone"></select>
+          </label>
+          <label class="field"><span data-i18n="editor.voiceAnswer"></span>
+            <select id="voice-answer">
+              <option value="speech" data-i18n="voiceAnswer.speech"></option>
+              <option value="sound" data-i18n="voiceAnswer.sound"></option>
+              <option value="off" data-i18n="voiceAnswer.off"></option>
+            </select>
+          </label>
+          <p class="hint" data-i18n="editor.voiceAnswerHint"></p>
+          <label class="field"><span data-i18n="editor.voiceSpeaker"></span>
+            <select id="voice-speaker"></select>
+          </label>
+          <p class="hint" id="voice-last"></p>
+        </div>
+      </section>
     </div>
 
     <div class="column" id="middle">

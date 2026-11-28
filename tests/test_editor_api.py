@@ -9,7 +9,7 @@ import struct
 import zipfile
 
 import pytest
-from conftest import phone_key
+from conftest import phone_key, wait_for
 from fastapi.testclient import TestClient
 
 from game_remote.panels import FORMAT, PanelStore
@@ -116,6 +116,59 @@ def test_the_editor_is_told_what_is_wrong_with_voice_commands(client, state):
     said["buttons"][0]["voice"] = "[выпустить шасси"
     refused = client.put("/api/panels/demo", json=said, headers=ORIGIN)
     assert refused.status_code == 422 and "not closed" in refused.json()["error"]
+
+
+def test_test_mode_offers_its_own_windows_and_has_a_voice(client, state):
+    """What the state is put together of stays in its place: in test mode the
+    windows are made up, and the voice is the voice."""
+    offered = client.get("/api/windows").json()["windows"]
+    assert [window["exe"] for window in offered] == ["notepad.exe", "X4.exe"]
+    assert state.voice.status()["state"] == "off" and state.loop is None
+
+
+def test_the_editor_turns_the_voice_on_and_chooses_how_it_listens(client, state):
+    offered = client.get("/api/voice").json()
+    assert offered["state"] == "off" and "rctrl" in offered["keys"]
+    assert offered["model"]["size"] > 40_000_000 and offered["model"]["from"] == "alphacephei.com"
+    assert isinstance(offered["microphones"], list)
+
+    chosen = client.put("/api/settings", json={"voice": True, "voice_key": "caps"}, headers=ORIGIN)
+    assert (chosen.json()["voice"], chosen.json()["voice_key"]) == (True, "caps")
+    on_disk = json.loads(state.settings.user_settings_path.read_text(encoding="utf-8"))
+    assert (on_disk["voice"], on_disk["voice_key"], on_disk["voice_microphone"]) == (
+        True,
+        "caps",
+        None,
+    )
+    # Turned on, it has no model yet: nothing listens, and the page is told why.
+    assert client.get("/api/status").json()["voice"]["state"] == "no_model"
+
+    named = client.put("/api/settings", json={"voice_microphone": "USB"}, headers=ORIGIN)
+    assert named.json()["voice_microphone"] == "USB"
+    default = client.put("/api/settings", json={"voice_microphone": ""}, headers=ORIGIN)
+    assert default.json()["voice_microphone"] == "" and state.user.voice_microphone is None
+    assert isinstance(offered["speakers"], list) and "" not in offered["speakers"]
+    there = client.put("/api/settings", json={"voice_speaker": "Наушники "}, headers=ORIGIN)
+    assert there.json()["voice_speaker"] == "Наушники "  # a name cut by Windows ends so
+    back = client.put("/api/settings", json={"voice_speaker": ""}, headers=ORIGIN)
+    assert back.json()["voice_speaker"] == "" and state.user.voice_speaker is None
+    quiet = client.put("/api/settings", json={"voice_reply": "sound"}, headers=ORIGIN)
+    assert quiet.json()["voice_reply"] == "sound" and state.user.voice_reply == "sound"
+    for wrong in ({"voice_key": "space"}, {"voice": "loud"}, {"voice_reply": "shout"}):
+        assert client.put("/api/settings", json=wrong, headers=ORIGIN).status_code == 422
+    assert client.put("/api/settings", json={"voice": True}).status_code == 403  # not the editor
+
+    # Test mode asks nothing outside the PC: the model does not come.
+    assert client.post("/api/voice/model").status_code == 403
+    assert client.post("/api/voice/model", headers=ORIGIN).json()["state"] in (
+        "fetching",
+        "no_model",
+    )
+    wait_for(lambda: state.voice.detail)
+    assert state.voice.state == "no_model" and "test mode" in state.voice.detail
+
+    off = client.put("/api/settings", json={"voice": False}, headers=ORIGIN)
+    assert off.json()["voice"] is False and state.voice.state == "off"
 
 
 def test_the_page_does_not_reload_after_its_own_save(client, state):

@@ -1,7 +1,17 @@
 import pytest
 
 from game_remote.panels import Panel
-from game_remote.voice import ALIKE_PHRASES, MAX_PHRASES, advice, phrases, replies, spoken
+from game_remote.voice import (
+    ALIKE_PHRASES,
+    COMMON,
+    MAX_PHRASES,
+    advice,
+    grammar,
+    heard,
+    phrases,
+    replies,
+    spoken,
+)
 
 
 @pytest.mark.parametrize(
@@ -39,6 +49,43 @@ def test_a_command_written_wrong_says_what_is_wrong(command, wrong):
 
 def test_a_command_may_stand_for_as_many_phrases_as_the_limit():
     assert len(phrases("[1;2;3;4;5;6] [а;б;в;г]")) == MAX_PHRASES
+
+
+COMMANDS = [("gear", "шасси"), ("gear", "выпустить шасси"), ("lights", "свет"), ("map", "карта")]
+
+
+@pytest.mark.parametrize(
+    ("text", "button"),
+    [
+        ("шасси", "gear"),
+        ("Выпустить шасси", "gear"),
+        ("шаси", "gear"),  # near enough
+        ("свет", "lights"),
+        ("", None),
+        ("погода", None),
+        ("шасси пока не трогай", None),  # a command among other words is talk
+        ("свет честь", None),
+        ("карта шасси", None),
+    ],
+)
+def test_what_was_said_is_a_command_or_nothing(text, button):
+    assert heard(text, COMMANDS) == button
+
+
+def test_a_phrase_two_buttons_answer_to_presses_none():
+    assert heard("свет", [*COMMANDS, ("lamp", "свет")]) is None
+    # One that is only much like another's presses none either.
+    assert heard("фары", [("a", "фары"), ("b", "фазы")]) == "a"
+    assert heard("фаты", [("a", "фары"), ("b", "фазы")]) is None
+
+
+def test_the_engine_listens_for_known_phrases_and_common_words():
+    knows = lambda word: word != "витол"  # noqa: E731
+    listened = grammar(["шасси", "включить витол", "давай", "шасси"], knows)
+    # A phrase with a word the engine does not know is left out whole.
+    assert listened[:2] == ["шасси", "давай"] and "включить витол" not in listened
+    # A common word that is a command is not listened for as other talk.
+    assert listened.count("давай") == 1 and set(listened[2:]) == COMMON - {"давай"}
 
 
 def test_the_answers_of_a_button():
@@ -118,6 +165,12 @@ def test_advice_names_what_is_wrong_with_a_command():
         "lights": [["alike", "Фазы"]],
         "phase": [["alike", "Фары"]],
     }
+
+
+def test_advice_names_a_word_the_engine_does_not_know():
+    buttons = panel({"id": "vtol", "label": "Включить витол"}, {"id": "map", "label": "Карта"})
+    assert advice(buttons) == {}  # without the engine nobody knows
+    assert advice(buttons, lambda word: word != "витол") == {"vtol": [["unknown", "витол"]]}
 
 
 def test_the_same_phrase_is_told_before_one_that_is_alike():

@@ -65,6 +65,7 @@ import functools
 import itertools
 import json
 import logging
+import random
 import time
 from collections import deque
 from collections.abc import Callable, Coroutine
@@ -75,8 +76,10 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from game_remote.access import PairingCodes
 from game_remote.devices import Device, DeviceStore
 from game_remote.input import Combo, InputController, InputError
+from game_remote.input.controller import DEFAULT_TAP_MS
 from game_remote.input.windows import ForegroundInfo, input_blocked_by_elevation
 from game_remote.panels import Button, LoadedPanel, PanelStore
+from game_remote.voice import replies, spoken
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +151,9 @@ class RemoteHub:
         self.macros: dict[tuple[str, str], Macro] = {}
         # Process that owned the active window when the last key was held down.
         self._held_pid: int | None = None
+        # Who presses the buttons that are said aloud: like a phone, but none
+        # is connected, and nothing is sent to it.
+        self.voice = Connection("voice", None, "", Device("voice", "voice", 0.0, None))
 
     # -- connection lifecycle -------------------------------------------------
 
@@ -436,6 +442,47 @@ class RemoteHub:
         self.language = language
         await self._broadcast({"type": "settings", "language": language})
 
+    # -- the voice --------------------------------------------------------------
+
+    def voice_commands(self) -> list[tuple[tuple[str, str], str]]:
+        """What can be said now: every button of the panels of the active
+        window, with every phrase that presses it. A game without a window
+        has no voice: a phrase heard wrong must not press a key elsewhere."""
+        said = []
+        for panel_id in self.active_panels() or []:
+            loaded = self.store.get(panel_id)
+            for button in loaded.panel.buttons if loaded else []:
+                said += [((panel_id, button.id), phrase) for phrase in spoken(button)]
+        return said
+
+    async def press_by_voice(self, panel_id: str, button_id: str) -> str | None:
+        """Presses a button that was said aloud, like a short touch of a phone:
+        a button that is held goes down and up again, and a macro that runs
+        is stopped. Returns why the button was not pressed, or None; "stopped"
+        when its macro was ended instead."""
+        key = (panel_id, button_id)
+        if key in self.macros:
+            self._stop_macro(self.macros[key], None)
+            return "stopped"
+        reason = await self._press(self.voice, "down", panel_id, button_id)
+        if key in self.voice.held:
+            await asyncio.sleep(DEFAULT_TAP_MS / 1000)
+            await self._press(self.voice, "up", panel_id, button_id)
+        return reason
+
+    def voice_reply(self, panel_id: str, button_id: str) -> str:
+        """What the program says when the button was pressed by voice: one of
+        its answers, of a toggle those of the state it has come to, or else
+        its label. The state is the one the program counts: it does not see
+        the game."""
+        loaded = self.store.get(panel_id)
+        button = loaded.panel.button(button_id) if loaded else None
+        if button is None:
+            return ""
+        off = button.type == "toggle" and not self._is_lit((panel_id, button_id), button.on)
+        said = replies((button.reply_off if off else button.reply) or "")
+        return random.choice(said) if said else button.label
+
     # -- messages -------------------------------------------------------------
 
     async def _dispatch(self, conn: Connection, message: dict) -> None:
@@ -539,6 +586,7 @@ class RemoteHub:
             {
                 "time": time.time(),
                 "phone": conn.device.name,
+                "voice": conn is self.voice,
                 "panel": loaded.panel.name,
                 "button": button.label or button.id,
                 "keys": button.keys_label(),

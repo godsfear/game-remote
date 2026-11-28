@@ -91,6 +91,9 @@ async def serve(state: AppState, tray: bool = False) -> None:
         remote.should_exit = True
 
     state.stop = stop
+    state.loop = loop
+    # Not in the loop: it waits for the thread that listened before.
+    await asyncio.to_thread(state.voice.apply)
 
     def open_editor() -> None:
         webbrowser.open(settings.editor_url)
@@ -121,6 +124,8 @@ async def serve(state: AppState, tray: bool = False) -> None:
         await asyncio.gather(*tasks)
     finally:
         state.stop = None
+        state.loop = None
+        await asyncio.to_thread(state.voice.stop)
         for task in helpers:
             task.cancel()
         try:

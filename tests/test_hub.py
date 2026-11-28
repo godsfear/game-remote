@@ -665,3 +665,22 @@ def test_a_macro_that_breaks_ends_like_any_other(state, tmp_path):
         {"type": "stopped", "panel": "demo", "button": "dock", "reason": "input_error"},
     ]
     assert trace(state) == [] and state.hub.macros == {}
+
+
+def test_a_command_said_again_stops_its_macro(state, tmp_path):
+    add_macro(state, tmp_path, [{"keys": "KeyW", "hold": 4000}, {"keys": "KeyE"}])
+    hub = state.hub
+    hub.foreground = lambda: ForegroundInfo(1, r"C:\Games\X4.exe", "", False)
+
+    async def said():
+        assert await hub.press_by_voice("demo", "dock") is None
+        await asyncio.sleep(0.05)
+        assert ("demo", "dock") in hub.macros and state.controller.held_keys == {"KeyW"}
+        # Said again while it runs: it is ended, not started once more.
+        assert await hub.press_by_voice("demo", "dock") == "stopped"
+        await asyncio.sleep(0.05)
+
+    asyncio.run(said())
+    assert trace(state) == ["+KeyW", "-KeyW"] and hub.macros == {}
+    # The player ended it: like a second touch of a phone, it is no news.
+    assert [(press["voice"], press["stopped"]) for press in hub.recent] == [(True, False)]

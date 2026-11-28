@@ -18,6 +18,15 @@ from game_remote.server.editor import create_editor_app
 from game_remote.state import build_state
 from game_remote.user_settings import load_user_settings
 
+# The voice is off until it is turned on.
+VOICE = {
+    "voice": False,
+    "voice_key": "rctrl",
+    "voice_microphone": "",
+    "voice_reply": "speech",
+    "voice_speaker": "",
+}
+
 EDITOR = "http://127.0.0.1:8730"
 ORIGIN = {"origin": EDITOR}
 
@@ -100,7 +109,7 @@ def test_the_editor_is_told_about_a_newer_version_until_the_check_is_turned_off(
     assert client.get("/api/status").json()["update"] == "99.0.0"
 
     reply = client.put("/api/settings", json={"check_updates": False}, headers=ORIGIN)
-    assert reply.json() == {"language": "auto", "check_updates": False, "autostart": False}
+    assert reply.json() == {"language": "auto", "check_updates": False, "autostart": False} | VOICE
     assert client.get("/api/status").json()["update"] is None
     # The page reads the box from the status too: another window may have changed it.
     assert client.get("/api/status").json()["check_updates"] is False

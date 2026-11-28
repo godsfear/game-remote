@@ -1,5 +1,6 @@
-"""Voice commands: how the command of a button is written, and what is wrong
-with a command before anybody says it. Hearing comes with the engine.
+"""Voice commands: how the command of a button is written, what is wrong with
+a command before anybody says it, and which command was said. All of it is
+text; the sound is heard in ``listening``.
 
 A button is pressed by saying its command: the text of its ``voice``, or its
 label when it has none. A command may stand for several phrases, written the
@@ -17,12 +18,18 @@ import difflib
 import itertools
 import math
 import re
+from collections.abc import Callable
+from typing import TypeVar
+
+T = TypeVar("T")
 
 # How many phrases one command may stand for.
 MAX_PHRASES = 24
-# Two phrases this like each other are taken for one another: the mark a phrase
-# has to reach to be heard (see the stand, ``tools/voice_bench.py``).
+# A command is heard when what was said is this like one of its phrases, and
+# this much more like it than like the phrases of any other button. Found by
+# trial, with the stand ``tools/voice_bench.py``.
 ALIKE = 0.75
+LEAD = 0.1
 # How many phrases of a panel are looked at for likeness. Every one is compared
 # with every other, at every change of the panel, and a set comes from a
 # stranger: two hundred buttons of twenty-four phrases would take half a minute.
@@ -98,14 +105,46 @@ def spoken(button) -> list[str]:
     return [label] if label else []  # a label of signs only has nothing to say
 
 
-def advice(panel) -> dict[str, list[list[str]]]:
+def grammar(phrases: list[str], knows: Callable[[str], bool]) -> list[str]:
+    """What the engine listens for: the phrases whose every word it knows, and
+    the commonest words of talk that no phrase has, for it to take other talk
+    for. A phrase with a word it does not know is left out whole: the engine
+    would drop the word and hear the rest of the phrase as if it were all."""
+    known = [phrase for phrase in phrases if all(knows(word) for word in phrase.split())]
+    taken = {word for phrase in known for word in plain(phrase).split()}
+    return [*dict.fromkeys(known), *sorted(COMMON - taken)]
+
+
+def heard(text: str, commands: list[tuple[T, str]]) -> T | None:
+    """What was said: of ``commands``, each a button and one of its phrases,
+    the button whose phrase the text is, and no other button's nearly as much.
+    The text has to be the phrase and nothing else: a command among other
+    words is talk, not a command."""
+    said = plain(text)
+    if not said:
+        return None
+    marks: dict[T, float] = {}
+    for button, phrase in commands:
+        mark = difflib.SequenceMatcher(None, said, plain(phrase)).ratio()
+        marks[button] = max(mark, marks.get(button, 0.0))
+    best = sorted(marks.items(), key=lambda item: -item[1])[:2]
+    if not best or best[0][1] < ALIKE:
+        return None
+    if len(best) > 1 and best[0][1] - best[1][1] < LEAD:
+        return None  # two buttons answer to it: none is pressed
+    return best[0][0]
+
+
+def advice(panel, knows: Callable[[str], bool] | None = None) -> dict[str, list[list[str]]]:
     """What is wrong with the commands of a panel: button id -> what, each as
-    [a word for it, the label of the other button when there is one].
+    [a word for it, and whom it is about: a word, or the label of a button].
 
         digits   a number is written in figures: the engine knows words
         mixed    letters of two alphabets in one phrase
         short    a phrase of one or two letters: such are heard worst
         common   a phrase that is one of the commonest words of talk
+        unknown  a word the engine does not know: it never hears it. Told
+                 only when ``knows`` is given, which asks the engine
         same     another button has this very phrase
         alike    another button has a phrase much like this one
     """
@@ -122,6 +161,10 @@ def advice(panel) -> dict[str, list[list[str]]]:
             notes.append(["short"])
         if any(plain(phrase) in COMMON for phrase in mine):
             notes.append(["common"])
+        if knows:
+            strange = [word for phrase in mine for word in phrase.split() if not knows(word)]
+            if strange:
+                notes.append(["unknown", strange[0]])
         if notes:
             found[button.id] = notes
     for button, other, what in _the_same_and_alike(panel.buttons, said):

@@ -7,6 +7,7 @@ import io
 import logging
 import os
 import sys
+from typing import Literal
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Query, Request
@@ -17,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 from game_remote import __version__
 from game_remote.input import InputError
 from game_remote.input.keys import MODIFIERS, SCAN_CODES, is_modifier, key_label
+from game_remote.listening import KEYS, engine_ready, microphones
 from game_remote.netinfo import lan_addresses, local_name
 from game_remote.panels import (
     MAX_IMAGE_BYTES,
@@ -29,6 +31,7 @@ from game_remote.panels import (
     pack_set,
     short_error,
 )
+from game_remote.saying import outputs
 from game_remote.state import AppState
 from game_remote.user_settings import Language, save_user_settings
 from game_remote.voice import advice
@@ -58,6 +61,13 @@ class SettingsChoice(BaseModel):
     check_updates: bool | None = None
     # Not in the settings file: Windows itself keeps it (see autostart.py).
     autostart: bool | None = None
+    voice: bool | None = None
+    voice_key: str | None = Field(default=None, pattern="^(" + "|".join(KEYS) + ")$")
+    # An empty name: the microphone Windows uses by default.
+    voice_microphone: str | None = Field(default=None, max_length=200)
+    voice_reply: Literal["off", "sound", "speech"] | None = None
+    # An empty name: what Windows plays sound through by default.
+    voice_speaker: str | None = Field(default=None, max_length=200)
 
 
 class DeviceName(BaseModel):
@@ -152,6 +162,8 @@ def create_editor_app(state: AppState) -> FastAPI:
             "check_updates": state.user.check_updates,
             "autostart": autostart(),
             "held_keys": sorted(state.controller.held_keys),
+            # What the voice does now, and what it heard last.
+            "voice": state.voice.status(),
         }
 
     @app.get("/api/links")
@@ -212,7 +224,7 @@ def create_editor_app(state: AppState) -> FastAPI:
             # Panel id -> file name -> the time of the picture, for its address.
             "versions": {p.id: p.versions() for p in store.panels.values()},
             # Panel id -> button id -> what is wrong with its voice command.
-            "voice": {p.id: advice(p.panel) for p in store.panels.values()},
+            "voice": {p.id: advice(p.panel, state.voice.knows()) for p in store.panels.values()},
             "errors": store.errors,
             "revision": store.revision,
         }
@@ -248,7 +260,8 @@ def create_editor_app(state: AppState) -> FastAPI:
             return JSONResponse({"error": short_error(exc)}, status_code=422)
         state.store.save(panel_id, panel)
         await state.hub.broadcast_panels()
-        reply = {"ok": True, "revision": state.store.revision, "voice": advice(panel)}
+        said = advice(panel, state.voice.knows())
+        reply = {"ok": True, "revision": state.store.revision, "voice": said}
         return JSONResponse(reply)
 
     @app.delete("/api/panels/{panel_id}")
@@ -341,7 +354,33 @@ def create_editor_app(state: AppState) -> FastAPI:
             "language": state.user.language,
             "check_updates": state.user.check_updates,
             "autostart": autostart(),
+            "voice": state.user.voice,
+            "voice_key": state.user.voice_key,
+            "voice_microphone": state.user.voice_microphone or "",
+            "voice_reply": state.user.voice_reply,
+            "voice_speaker": state.user.voice_speaker or "",
         }
+
+    @app.get("/api/voice")
+    async def voice() -> dict:
+        """What the settings of the voice offer, and what the voice does now."""
+        found = await asyncio.to_thread(microphones)
+        # "engine": whether this copy of the program can hear at all.
+        ready = await asyncio.to_thread(engine_ready)
+        return {
+            "keys": list(KEYS),
+            "microphones": found,
+            # What the answer can sound through.
+            "speakers": [name for name in outputs() if name],
+            "engine": ready,
+            **state.voice.status(),
+        }
+
+    @app.post("/api/voice/model")
+    async def fetch_voice_model() -> dict:
+        """Starts fetching the model of the engine; the status tells how it goes."""
+        state.voice.fetch()
+        return state.voice.status()
 
     @app.get("/api/settings")
     async def get_settings() -> dict:
@@ -363,6 +402,9 @@ def create_editor_app(state: AppState) -> FastAPI:
             # Nothing of the file changes: it is not written, and a file that
             # cannot be written does not undo what Windows already took.
             return JSONResponse(settings_reply())
+        for device in ("voice_microphone", "voice_speaker"):
+            if device in ours:
+                ours[device] = ours[device] or None
         chosen = before.model_copy(update=ours)
         # Written first: a choice that could not be saved is not acted upon.
         save_user_settings(settings.user_settings_path, chosen)
@@ -374,6 +416,11 @@ def create_editor_app(state: AppState) -> FastAPI:
         elif not before.check_updates:
             # Turned on: the program asks now. The page does not wait for GitHub.
             state.check_now.set()
+        # The key, and how the program answers and through what, are asked
+        # about every time: only these two start the listening anew.
+        if ours.keys() & {"voice", "voice_microphone"}:
+            # Not in the loop: it waits for the thread that listened before.
+            await asyncio.to_thread(state.voice.apply)
         return JSONResponse(settings_reply())
 
     @app.get("/panel-files/{panel_id}/{name}")

@@ -20,7 +20,9 @@ from game_remote.input import InputBackend, InputController, RecordingBackend
 from game_remote.input.backend import default_backend
 from game_remote.input.controller import DEFAULT_TAP_MS
 from game_remote.input.windows import ForegroundInfo, OpenWindow, foreground_info, open_windows
+from game_remote.listening import PRESSED_AS, Model, Voice, fetch_model, key_down
 from game_remote.panels import SAMPLE_ID, PanelStore
+from game_remote.saying import Speaker
 from game_remote.updates import latest_version
 from game_remote.user_settings import UserSettings, load_user_settings, save_user_settings
 
@@ -49,6 +51,11 @@ class AppState:
     check_now: asyncio.Event = field(default_factory=asyncio.Event)
     # Set by the running program: stops both servers. None while nothing is running.
     stop: Callable[[], None] | None = None
+    # Hears the voice commands; made when the state is, see build_state.
+    voice: Voice | None = None
+    # The loop the servers run in, while they run: the voice works in threads
+    # of its own and asks the hub through it.
+    loop: asyncio.AbstractEventLoop | None = None
 
     @property
     def fake_input(self) -> bool:
@@ -65,6 +72,24 @@ def open_devices(path: Path) -> DeviceStore:
         log.exception("Could not read %s; it is kept as %s", path, broken.name)
         os.replace(path, broken)
         return DeviceStore(path)
+
+
+async def _call(function, *given):
+    return function(*given)
+
+
+def _in_loop(state: AppState, work, otherwise, seconds: float = 3.0):
+    """Runs ``work`` in the loop of the servers and waits for it: the voice
+    hears in a thread of its own, and the hub belongs to the loop. While no
+    server runs, the answer is ``otherwise``."""
+    if state.loop is None:
+        work.close()
+        return otherwise
+    return asyncio.run_coroutine_threadsafe(work, state.loop).result(seconds)
+
+
+def _no_model(model: Model, into: Path, progress: Callable[[int], None]) -> None:
+    raise OSError("test mode asks nothing outside the PC")
 
 
 def _sample_windows() -> list[OpenWindow]:
@@ -105,6 +130,21 @@ def build_state(
     hub.language = user.forced_language
     windows = _sample_windows if fake_input else open_windows
     state = AppState(settings, backend, controller, store, hub, devices, pairing, user, windows)
+    state.voice = Voice(
+        settings.data_dir / "voice",
+        lambda: state.user,
+        lambda: _in_loop(state, _call(hub.voice_commands), []),
+        lambda button: _in_loop(state, hub.press_by_voice(*button), "input_error"),
+        # Test mode stays on the PC: the model is not fetched.
+        fetch=_no_model if fake_input else fetch_model,
+        # A key the program holds down itself, for a button, is not the user talking.
+        key=lambda name: key_down(name) and not controller.is_down(PRESSED_AS.get(name)),
+        reply=lambda button: _in_loop(state, _call(hub.voice_reply, *button), ""),
+        # Test mode makes no sound.
+        speaker=None
+        if fake_input
+        else Speaker(settings.data_dir / "voice", lambda: state.user.voice_speaker),
+    )
     if fake_input:
         # Test mode stays on the PC: nothing is asked outside it, and the box
         # of the start with Windows changes nothing in Windows.

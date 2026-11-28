@@ -34,6 +34,17 @@ def write_icon() -> Path | None:
     return path
 
 
+def voice_engine() -> list[str]:
+    """The engine of the voice goes in as files: its libraries and the one
+    file that describes them (see ``listening``). The Python code of the
+    package, and what that needs, stays out."""
+    from game_remote.listening import engine_folder
+
+    folder = engine_folder()
+    libraries = [f"--add-binary={library}:vosk" for library in sorted(folder.glob("*.dll"))]
+    return [*libraries, f"--add-data={folder / 'vosk_cffi.py'}:vosk"]
+
+
 def main() -> None:
     args = [
         str(ROOT / "tools" / "exe_entry.py"),
@@ -54,6 +65,7 @@ def main() -> None:
     ]
     if sys.platform == "win32":
         args.append("--hidden-import=pystray._win32")
+        args += voice_engine()
         icon = write_icon()
         if icon:
             args.append(f"--icon={icon}")

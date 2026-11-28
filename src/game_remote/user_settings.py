@@ -26,6 +26,18 @@ class UserSettings(BaseModel):
     # Ready-made panels that were already put into the panels folder. One the
     # user deleted is not installed again.
     samples: list[str] = Field(default_factory=list)
+    # Buttons are pressed by voice: the program hears the microphone while the
+    # key ``voice_key`` is held (a name of ``listening.KEYS``). The microphone
+    # is the one of this name, or else the one Windows uses by default.
+    voice: bool = False
+    voice_key: str = "rctrl"
+    voice_microphone: str | None = None
+    # How the program answers a command: with the phrase of the button, said
+    # by a voice of Windows, with a short sound, or not at all.
+    voice_reply: Literal["off", "sound", "speech"] = "speech"
+    # What the answer sounds through: the device of this name, or else the
+    # one Windows uses by default.
+    voice_speaker: str | None = None
 
     @property
     def forced_language(self) -> str | None:

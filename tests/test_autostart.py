@@ -11,6 +11,15 @@ from fastapi.testclient import TestClient
 from game_remote.autostart import Autostart, MemoryValue, RegistryValue, own_command
 from game_remote.server.editor import create_editor_app
 
+# The voice is off until it is turned on.
+VOICE = {
+    "voice": False,
+    "voice_key": "rctrl",
+    "voice_microphone": "",
+    "voice_reply": "speech",
+    "voice_speaker": "",
+}
+
 EDITOR = "http://127.0.0.1:8730"
 ORIGIN = {"origin": EDITOR}
 EXE = r'"C:\Games\GameRemote.exe" --no-browser'
@@ -106,7 +115,7 @@ def test_the_editor_ticks_and_unticks_it(state, monkeypatch):
     assert client.get("/api/status").json()["autostart"] is False
 
     reply = client.put("/api/settings", json={"autostart": True}, headers=ORIGIN)
-    assert reply.json() == {"language": "auto", "check_updates": True, "autostart": True}
+    assert reply.json() == {"language": "auto", "check_updates": True, "autostart": True} | VOICE
     assert state.autostart.enabled() and client.get("/api/status").json()["autostart"] is True
     # Windows keeps it, not the file of settings.
     path = state.settings.user_settings_path

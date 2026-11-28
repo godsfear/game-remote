@@ -197,6 +197,15 @@ def check(program: Program, say=print) -> None:
         assert "<svg" in program.get_text(program.editor + "/api/qr/0.svg")
     say(f"pages are served, {len(links)} address(es) for the QR code")
 
+    # The voice: off, and on Windows the engine is in the program and loads.
+    # A model is not fetched here, and no microphone is opened.
+    voice = program.get(program.editor + "/api/voice")
+    assert voice["state"] == "off" and isinstance(voice["microphones"], list), voice
+    assert isinstance(voice["speakers"], list), voice
+    if sys.platform == "win32":
+        assert voice["engine"] is True, "the engine of the voice did not load"
+    say(f"the voice is off, its engine {'loads' if voice['engine'] else 'is not here'}")
+
     with program.phone() as ws:
         ws.send(json.dumps({"type": "hello", "key": "wrong-key"}))
         try:

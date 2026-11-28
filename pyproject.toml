@@ -20,6 +20,10 @@ dependencies = [
     "truststore>=0.10",
     "pystray>=0.19; sys_platform == 'win32'",
     "pillow>=10; sys_platform == 'win32'",
+    # Voice commands (see listening.py): of Vosk only its libraries are taken,
+    # its Python code and what that needs stay out of the program.
+    "vosk>=0.3.45; sys_platform == 'win32'",
+    "sounddevice>=0.5; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

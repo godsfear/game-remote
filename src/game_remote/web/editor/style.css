@@ -117,6 +117,13 @@ summary { cursor: pointer; }
 #step-list button { order: 1; padding: 4px 9px; }
 #steps-field { margin-bottom: 12px; }
 .hint.warning { color: #ffcf7a; }
+/* The voice: whether the program listens, and what it heard. */
+#voice-state { margin: 10px 0 0; font-weight: 600; color: var(--ok); }
+#voice-state.waiting { color: var(--muted); font-weight: 400; }
+#voice-state.bad { color: #ffb4b4; font-weight: 400; }
+#voice-model button { margin-top: 8px; }
+#voice-card select { width: 100%; }
+#voice-card .field { margin-top: 12px; }
 /* What is wrong with the voice command of a button. */
 #voice { margin-bottom: 14px; }
 #voice .field { margin-top: 12px; }

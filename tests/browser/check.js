@@ -1336,9 +1336,64 @@ async function main() {
   ok('and nothing is said against it then', await until(async () => (await desk.locator('#voice-advice li').count()) === 0));
   await shot(desk, 'pc-editor-voice', { fullPage: true });
 
+  // ---- the voice is turned on ------------------------------------------------
+  // The program hears commands only when it is told to, and with a model that
+  // is fetched apart. In test mode nothing is fetched: the page says why.
+  const chosenOnPc = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8'));
+  ok('the voice is off until it is turned on', !(await desk.locator('#voice-on').isChecked())
+    && await desk.locator('#voice-body').isHidden());
+  await desk.check('#voice-on');
+  ok('turned on, it is saved on the PC', await until(() => chosenOnPc().voice === true));
+  ok('and the page says that the model is not here', await until(async () => (
+    (await desk.locator('#voice-state').textContent()) === 'Модели пока нет.'
+  )));
+  const modelText = () => desk.locator('#voice-model-text').textContent();
+  ok('with its size and where it comes from', (await modelText()).includes('44 МБ')
+    && (await modelText()).includes('alphacephei.com'), await modelText());
+  await desk.click('#voice-fetch');
+  ok('a model that did not come is said so, with the reason',
+    await until(async () => (await modelText()).includes('не скачалась')), await modelText());
+  ok('the key to hold is the right Ctrl at first, of eight to choose of',
+    (await desk.locator('#voice-key').inputValue()) === 'rctrl'
+    && (await desk.locator('#voice-key option').count()) === 8
+    && (await desk.locator('#voice-key option:checked').textContent()) === 'Правый Ctrl');
+  await desk.selectOption('#voice-key', 'caps');
+  ok('another key is saved', await until(() => chosenOnPc().voice_key === 'caps'));
+  ok('the microphone is the one of Windows until another is chosen',
+    (await desk.locator('#voice-microphone option').first().textContent()) === 'Как в Windows'
+    && (await desk.locator('#voice-microphone').inputValue()) === '');
+  ok('the program answers with the phrase of the button until told otherwise',
+    (await desk.locator('#voice-answer option:checked').textContent()) === 'Говорит фразу кнопки');
+  await desk.selectOption('#voice-answer', 'sound');
+  ok('another answer is saved', await until(() => chosenOnPc().voice_reply === 'sound'));
+  ok('the answer sounds where Windows plays sound until another device is chosen',
+    (await desk.locator('#voice-speaker option').first().textContent()) === 'Как в Windows'
+    && (await desk.locator('#voice-speaker').inputValue()) === '');
+  await shot(desk, 'pc-editor-voice-on', { fullPage: true });
+  await desk.uncheck('#voice-on');
+  ok('turned off, its choices are hidden again', await until(async () => (
+    chosenOnPc().voice === false && await desk.locator('#voice-body').isHidden()
+  )));
+
   // ---- one language for all devices -----------------------------------------
+  // A device that is chosen and turned off stays in its list, said so.
+  await desk.evaluate(() => fetch('/api/settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ voice_speaker: 'Гарнитура, которой нет' }),
+  }));
   await desk.selectOption('#language', 'en');
   ok('the editor switches language', await until(async () => (await desk.locator('#games h2').textContent()) === 'Games'));
+  ok('the lists of the voice follow the language, and keep a device that is turned off',
+    await until(async () => (
+      (await desk.locator('#voice-microphone option').first().textContent()) === 'As in Windows'
+      && (await desk.locator('#voice-speaker option:checked').textContent()) === 'Гарнитура, которой нет — not connected now'
+    )), await desk.locator('#voice-speaker option:checked').textContent());
+  await desk.evaluate(() => fetch('/api/settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ voice_speaker: '' }),
+  }));
   ok('the phone follows the language chosen on the PC', await until(async () => (await page.locator('#status-text').textContent()) === 'Connected'));
   ok('names typed by the user are not translated', (await page.locator('.btn .label').allTextContents()).join() === 'Карта,Связь');
   await desk.selectOption('#language', 'auto');

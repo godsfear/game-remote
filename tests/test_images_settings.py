@@ -13,6 +13,15 @@ from game_remote.server.editor import create_editor_app
 from game_remote.server.remote import create_remote_app
 from game_remote.user_settings import UserSettings, load_user_settings
 
+# The voice is off until it is turned on.
+VOICE = {
+    "voice": False,
+    "voice_key": "rctrl",
+    "voice_microphone": "",
+    "voice_reply": "speech",
+    "voice_speaker": "",
+}
+
 EDITOR = "http://127.0.0.1:8730"
 ORIGIN = {"origin": EDITOR}
 PHONE = ("192.168.1.50", 50000)
@@ -162,11 +171,15 @@ def test_editor_serves_only_pictures_from_the_panel_folder(client, state):
 
 
 def test_language_is_auto_by_default(client, state):
-    assert client.get("/api/settings").json() == {
-        "language": "auto",
-        "check_updates": True,
-        "autostart": False,
-    }
+    assert (
+        client.get("/api/settings").json()
+        == {
+            "language": "auto",
+            "check_updates": True,
+            "autostart": False,
+        }
+        | VOICE
+    )
     assert state.hub.language is None
 
 
@@ -177,7 +190,7 @@ def test_language_choice_is_saved_and_sent_to_phones(client, state):
         assert ws.receive_json()["language"] is None
 
         reply = client.put("/api/settings", json={"language": "en"}, headers=ORIGIN)
-        assert reply.json() == {"language": "en", "check_updates": True, "autostart": False}
+        assert reply.json() == {"language": "en", "check_updates": True, "autostart": False} | VOICE
         assert ws.receive_json() == {"type": "settings", "language": "en"}
 
         client.put("/api/settings", json={"language": "auto"}, headers=ORIGIN)
