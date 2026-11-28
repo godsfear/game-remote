@@ -1761,9 +1761,25 @@ async function main() {
   )));
   await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
   await until(() => talksFromPhone.length === 3);
+  // Other news from the PC comes while the finger is down: the PC goes on
+  // hearing, so the button stays held, and the PC is told when it is let go.
+  fakePc.send(JSON.stringify({ type: 'released' }));
+  fakePc.send(JSON.stringify({ type: 'lit', panel: 'u', button: 'b', on: false }));
+  await mock.waitForTimeout(100);
+  ok('news from the PC does not let go of it', (await mock.locator('#talk.down').count()) === 1
+    && talksFromPhone.length === 3);
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  ok('and the PC is told when the finger is lifted', await until(() => talksFromPhone.join() === 'true,false,true,false'));
+  await mock.waitForSelector('#toast', { state: 'hidden' });
+  fakePc.send(JSON.stringify({ type: 'unheard', reason: 'not_focused' }));
+  ok('what was said for nothing is told on the phone, with the reason', await until(async () => (
+    (await mock.locator('#toast').isVisible()) && (await mock.locator('#toast').textContent()).includes('Окно игры не активно')
+  )));
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+  await until(() => talksFromPhone.length === 5);
   fakePc.send(JSON.stringify({ type: 'voice', on: false }));
   ok('it goes when the PC hears no more, even under a finger', await until(async () => (
-    (await mock.locator('#talk').isHidden()) && talksFromPhone.join() === 'true,false,true,false'
+    (await mock.locator('#talk').isHidden()) && talksFromPhone.join() === 'true,false,true,false,true,false'
   )));
   await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await talkCdp.detach();

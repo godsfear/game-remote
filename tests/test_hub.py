@@ -483,6 +483,37 @@ def test_a_phone_holds_its_talk_button_while_the_pc_hears(state):
     assert hub.hears is False and hub.talkers == set()
 
 
+def test_a_phone_is_told_why_what_it_said_pressed_nothing(state):
+    hub = state.hub
+    hub.hears = True
+    hub.connections = {name: SimpleNamespace(id=name, ws=name) for name in ("near", "far")}
+    told = []
+
+    async def send(ws, message):
+        told.append((ws, message))
+
+    hub._send = send
+
+    async def scenario():
+        await hub._dispatch(hub.connections["near"], {"type": "talk", "on": True})
+        await hub._dispatch(hub.connections["near"], {"type": "talk", "on": False})
+        # Outside a game the PC says nothing aloud: the phone shows why.
+        await hub.voice_heard("not_focused")
+        # Said by the key of the keyboard after that: no phone is told.
+        await hub.voice_heard("unheard")
+        # A command that pressed its button is no news to the phone.
+        await hub._dispatch(hub.connections["far"], {"type": "talk", "on": True})
+        await hub.voice_heard(None)
+        await hub.voice_heard("unheard")
+        # A touch too short to be a command, long ago, is not this command.
+        await hub._dispatch(hub.connections["far"], {"type": "talk", "on": True})
+        hub.talked["far"] -= 60
+        await hub.voice_heard("unheard")
+
+    asyncio.run(scenario())
+    assert told == [("near", {"type": "unheard", "reason": "not_focused"})]
+
+
 # -- macros -------------------------------------------------------------------
 
 

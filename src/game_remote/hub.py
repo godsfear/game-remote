@@ -18,6 +18,7 @@ Protocol (JSON over WebSocket):
     PC -> phone   {"type": "released"}                       held keys were let go
     phone -> PC   {"type": "talk", "on": true}               its "talk" button is held
     PC -> phone   {"type": "voice", "on": true}              the PC hears commands, or not
+    PC -> phone   {"type": "unheard", "reason": "not_focused"}   what it said pressed nothing
     phone -> PC   {"type": "flip", "id": 9, "panel": "x4", "button": "lights"}
     PC -> phone   {"type": "lit", "panel": "x4", "button": "lights", "on": true}
     PC -> phone   {"type": "active", "panels": ["x4"]}       another window is active
@@ -87,6 +88,9 @@ log = logging.getLogger(__name__)
 
 HELLO_TIMEOUT = 5.0
 HEARTBEAT_TIMEOUT = 3.0
+# For how long, in seconds, a "talk" button that was held counts as the one
+# a command was said with: no command is listened to for longer.
+TALKED_LATELY = 20.0
 CLOSE_BAD_KEY = 4401
 CLOSE_BAD_CODE = 4403
 CLOSE_TIMEOUT = 4408
@@ -162,6 +166,9 @@ class RemoteHub:
         # holds it no more.
         self.hears = False
         self.talkers: set[str] = set()
+        # The phones that held it for the command that is heard now, and when:
+        # one that pressed nothing is told why, as a touch of a button is.
+        self.talked: dict[str, float] = {}
 
     # -- connection lifecycle -------------------------------------------------
 
@@ -241,6 +248,7 @@ class RemoteHub:
     def _release_connection(self, conn: Connection) -> None:
         conn.held.clear()
         self.talkers.discard(conn.id)
+        self.talked.pop(conn.id, None)
         self._stop_macros_of(conn)
         try:
             self.controller.release_all(conn.id)
@@ -460,7 +468,25 @@ class RemoteHub:
         self.hears = on
         if not on:
             self.talkers.clear()
+            self.talked.clear()
         await self._broadcast({"type": "voice", "on": on})
+
+    async def voice_heard(self, reason: str | None) -> None:
+        """What was said was taken for a command, or not: with a ``reason``
+        it pressed nothing, and the phones that held their "talk" button for
+        it are told why. The PC itself says nothing outside a game, where the
+        key is a key like any other; a phone is held up for nothing else."""
+        talked, self.talked = self.talked, {}
+        if reason is None:
+            return
+        # A touch too short to be a command is never heard, and stays here:
+        # it is not told about what the keyboard said much later.
+        fresh = time.monotonic() - TALKED_LATELY
+        for conn_id, when in talked.items():
+            conn = self.connections.get(conn_id)
+            if conn is not None and when >= fresh:
+                with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+                    await self._send(conn.ws, {"type": "unheard", "reason": reason})
 
     def voice_commands(self) -> list[tuple[tuple[str, str], str]]:
         """What can be said now: every button of the panels of the active
@@ -517,6 +543,7 @@ class RemoteHub:
             # Not answered: the PC says what it heard aloud.
             if message.get("on") is True and self.hears:
                 self.talkers.add(conn.id)
+                self.talked[conn.id] = time.monotonic()
             else:
                 self.talkers.discard(conn.id)
         elif kind == "stop":

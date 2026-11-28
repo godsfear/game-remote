@@ -253,7 +253,12 @@ function onMessage(message) {
       setStatus('online');
     }
     dropAllPresses();
-    if (message.type === 'welcome') showTalk(message.voice === true);
+    if (message.type === 'welcome') {
+      // A new connection: the PC knows nothing of a "talk" button held before.
+      // Other news leaves it alone: what the PC is not told, it goes on hearing.
+      el.talk.classList.remove('down');
+      showTalk(message.voice === true);
+    }
     panels = message.panels || [];
     const game = message.type === 'welcome' ? gameToFollow(message.active) : null;
     if (game) follow(game);
@@ -266,6 +271,10 @@ function onMessage(message) {
     buzz([12, 40, 12, 40, 12]); // three short pulses: the screen is another one now
   } else if (message.type === 'voice') {
     showTalk(message.on === true);
+  } else if (message.type === 'unheard') {
+    // What was said with the "talk" button pressed nothing: the PC says why.
+    showToast(t(`reason.${message.reason}`));
+    buzz([30, 60, 30]);
   } else if (message.type === 'released') {
     dropAllPresses(); // the game lost focus and the PC let go of the held keys
   } else if (message.type === 'lit') {
@@ -378,7 +387,6 @@ function dropAllPresses() {
   }
   pressed.clear();
   waiting.clear();
-  el.talk.classList.remove('down'); // the PC forgets it with the connection
 }
 
 // ---- the "talk" button -----------------------------------------------------

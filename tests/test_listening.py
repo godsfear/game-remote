@@ -315,7 +315,7 @@ def test_the_model_is_taken_only_when_it_is_the_file_that_was_expected(tmp_path,
 
 class FakeSpeaker:
     def __init__(self):
-        self.said = []
+        self.said, self.heard = [], []
 
     def say(self, text, good=True):
         self.said.append((text, good))
@@ -333,6 +333,7 @@ def test_a_command_is_answered_as_the_user_chose(tmp_path):
         print,
         reply=lambda button: "Фары активированы",
         speaker=speaker,
+        heard=speaker.heard.append,
     )
     pressed = {"game": True, "button": ("demo", "lights"), "reason": None}
     for said in (
@@ -351,6 +352,8 @@ def test_a_command_is_answered_as_the_user_chose(tmp_path):
         ("Команда не понята", False),
         ("", True),
     ]
+    # Whoever held a "talk" button is told why nothing was pressed, each time.
+    assert speaker.heard == [None, "not_focused", "unheard", "not_focused", None]
     # A sound says only whether the button was pressed; silence says nothing.
     user.voice_reply, speaker.said = "sound", []
     voice._remember(pressed)

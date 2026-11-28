@@ -374,7 +374,9 @@ class Voice:
     ``press`` are the hub's, as ``Listener`` takes them; ``reply`` gives what
     is said when a button was pressed, and ``speaker`` says it; ``talking``
     tells whether a phone holds its "talk" button, which is as good as the
-    key; ``hears`` is told when commands begin and cease to be heard."""
+    key; ``hears`` is told when commands begin and cease to be heard, and
+    ``heard`` after every command: None, or why it pressed nothing
+    ("not_focused" outside a game, "unheard", or what ``press`` returned)."""
 
     def __init__(
         self,
@@ -391,8 +393,10 @@ class Voice:
         speaker: Speaker | None = None,
         talking: Callable[[], bool] = lambda: False,
         hears: Callable[[bool], None] = lambda on: None,
+        heard: Callable[[str | None], None] = lambda why: None,
     ) -> None:
         self.folder, self.model = folder, model
+        self._heard = heard
         self._reply, self._speaker = reply, speaker
         self._talking, self._hears, self._state = talking, hears, "off"
         self._settings, self._commands, self._press = settings, commands, press
@@ -473,20 +477,23 @@ class Voice:
 
     def _remember(self, said: dict) -> None:
         self.last = said
-        how = self._settings().voice_reply
-        # Outside a game the key is a key like any other: nothing is answered.
-        if self._speaker is None or how == "off" or not said["game"]:
-            return
+        stopped = said["reason"] == "stopped"  # a macro was ended: no phrase for that
+        if not said["game"]:
+            why = "not_focused"
+        elif said["button"] is None:
+            why = "unheard"
+        else:
+            why = None if stopped else said["reason"]
         try:
-            stopped = said["reason"] == "stopped"  # a macro was ended: no phrase for that
-            if said["button"] is None:
-                refused = "unheard"
-            else:
-                refused = "pressed_nothing" if said["reason"] and not stopped else None
+            self._heard(why)
+            how = self._settings().voice_reply
+            # Outside a game the key is a key like any other: nothing is answered aloud.
+            if self._speaker is None or how == "off" or not said["game"]:
+                return
             if how == "sound" or stopped:
-                self._speaker.say("", good=not refused)
-            elif refused:
-                self._speaker.say(REFUSED[refused], good=False)
+                self._speaker.say("", good=not why)
+            elif why:
+                self._speaker.say(REFUSED.get(why, REFUSED["pressed_nothing"]), good=False)
             else:
                 self._speaker.say(self._reply(said["button"]))
         except Exception:
