@@ -767,6 +767,7 @@ async function startCheck() {
   triesShown = '';
   showTries({ state: 'ready', tries: [] });
   showVoiceCheck();
+  clearInterval(checkTimer); // one that a second click started
   checkTimer = setInterval(() => askCheck().catch(() => {}), 400);
 }
 
@@ -781,6 +782,9 @@ async function stopCheck() {
 async function askCheck() {
   if (!checkingThis()) { await stopCheck(); return; }
   const status = await api('/api/voice/check');
+  // The PC ended the check itself: this page was not seen for a while, or
+  // nothing was said for long. Commands press keys again, and the page says so.
+  if (!status.button) { await stopCheck(); return; }
   if (checkingThis()) showTries(status);
 }
 
@@ -822,8 +826,10 @@ function showTries({ state, tries }) {
 }
 
 // The command of the chosen button as it is said now: what is written, or
-// else the label.
-const commandNow = () => el['voice-command'].value.trim() || el['voice-command'].placeholder;
+// else the words of the label. Only the words: in a command ";" and "[" are
+// marks, and in a label they are not.
+const commandNow = () => el['voice-command'].value.trim()
+  || (selectedButton()?.label.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
 
 function canAddToCommand(heard) {
   const command = commandNow();
@@ -832,7 +838,8 @@ function canAddToCommand(heard) {
 }
 
 function addToCommand(heard) {
-  el['voice-command'].value = `${commandNow()};${heard}`;
+  const command = commandNow();
+  el['voice-command'].value = command ? `${command};${heard}` : heard;
   el['voice-command'].dispatchEvent(new Event('input')); // saved like a command that was typed
 }
 

@@ -1400,6 +1400,16 @@ async function main() {
     checkedOnPc === null && await desk.locator('#voice-check-box').isHidden()
   )));
   await desk.locator('#button-list li').first().click();
+  // The PC ends a check by itself when the page was not seen for a while, or
+  // nothing was said for long: then commands press keys again.
+  await desk.click('#voice-check-start');
+  ok('a check that was begun anew is shown', await until(async () => (
+    checkedOnPc !== null && await desk.locator('#voice-check-box').isVisible()
+  )));
+  checkedOnPc = null;
+  ok('a check the PC ended itself is ended on the page too', await until(async () => (
+    (await desk.locator('#voice-check-box').isHidden()) && await desk.locator('#voice-check-start').isVisible()
+  )));
   await desk.unroute('**/api/status');
   await desk.unroute('**/api/voice/check');
   await desk.unroute('**/api/voice/check/*.wav');

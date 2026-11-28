@@ -288,7 +288,9 @@ def test_a_command_is_checked_without_pressing_anything(tmp_path, monkeypatch):
             "шоссе",
             ("demo", "gear"),
         )
-        assert pressed == [] and heard == [] and voice.last is None
+        assert pressed == [] and voice.last is None
+        # The phone that talked is told nothing, and is forgotten.
+        assert heard == [None]
         sound = voice.sound(first["id"])
         with wave.open(io.BytesIO(listening.as_wav(sound))) as played:
             assert played.getframerate() == 16000 and played.readframes(10**6) == sound
@@ -305,6 +307,42 @@ def test_a_command_is_checked_without_pressing_anything(tmp_path, monkeypatch):
         assert voice.last["game"] is False and voice.sound(2) is None
     finally:
         voice.stop()
+
+
+def test_a_check_ends_by_itself_and_keeps_no_sound(tmp_path, monkeypatch):
+    def busy(why):
+        raise TimeoutError("the hub did not answer")
+
+    voice = Voice(
+        tmp_path, lambda: settings(voice=True), list, print, heard=busy, engine=FakeEngine
+    )
+    voice._load()
+
+    def tried():
+        voice._checked_now = voice.checked()
+        voice._remember({"text": "", "button": None, "loudness": 0.1}, b"sound")
+
+    # The page was closed: nobody asks, and nobody says a word after it.
+    monkeypatch.setattr(listening, "CHECK_LIVES", 0.1)
+    voice.check(("demo", "gear"))
+    tried()
+    # A hub that does not answer takes nothing from the try.
+    assert voice.sound(1) == b"sound" and voice.tries[0]["alone"] == "шоссе"
+    # The page asks while the listening is started anew: it does not wait.
+    with voice._lock:
+        asked = threading.Thread(target=voice.check_status)
+        asked.start()
+        asked.join(1)
+        assert not asked.is_alive()
+    wait_for(lambda: voice._check is None and voice._check_watch is None)
+    assert voice.tries == [] and voice.sound(1) is None
+    # The page stays open and asks on, but nothing is said for long.
+    monkeypatch.setattr(listening, "CHECK_LIVES", 5.0)
+    monkeypatch.setattr(listening, "CHECK_IDLE", 0.2)
+    voice.check(("demo", "gear"))
+    tried()
+    wait_for(lambda: voice.check_status()["button"] is None)
+    assert voice.sound(2) is None
 
 
 def test_a_model_that_did_not_come_is_said_so(tmp_path):

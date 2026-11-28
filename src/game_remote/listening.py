@@ -75,10 +75,12 @@ PRESSED_AS = {
 # The states in which a command can be said.
 HEARS = ("ready", "listening")
 # A check of a command in the editor keeps so many tries, with their sound,
-# and ends by itself when the page has not asked about it for so many seconds:
-# a page that was closed must not leave the voice pressing nothing.
+# and ends by itself when the page has not asked about it for so many seconds,
+# or when nothing was said for so many: a page that was closed, or left open
+# and forgotten, must not leave the voice pressing nothing.
 TRIES = 8
 CHECK_LIVES = 5.0
+CHECK_IDLE = 180.0
 # How often, in seconds, the listener looks whether a microphone came or went.
 LOOK_FOR_MICROPHONES = 2.0
 # How long, in seconds, until a microphone that could not be opened is tried again.
@@ -427,8 +429,12 @@ class Voice:
         self._heard, self._panel_commands = heard, panel_commands
         # The button whose command the editor checks, when the page asked last,
         # and what was heard since: see ``check``.
+        # It has a lock of its own: the page asks about it in the loop that
+        # serves the phones, which must not wait for a listener to stop.
+        self._check_lock = threading.RLock()
         self._check: tuple[str, str] | None = None
-        self._check_asked = 0.0
+        self._check_asked = self._check_tried = 0.0
+        self._check_watch: threading.Thread | None = None
         self._checked_now: tuple[str, str] | None = None
         self.tries: list[dict] = []
         self._sounds: dict[int, bytes] = {}
@@ -519,19 +525,39 @@ class Voice:
 
     def check(self, button: tuple[str, str] | None) -> None:
         """Begins to check the command of a button, or ends the check."""
-        with self._lock:
-            self._check, self._check_asked = button, time.monotonic()
+        with self._check_lock:
+            self._check = button
+            self._check_asked = self._check_tried = time.monotonic()
             self.tries, self._sounds = [], {}
+            if button and self._check_watch is None:
+                self._check_watch = threading.Thread(
+                    target=self._watch_check, name="voice-check", daemon=True
+                )
+                self._check_watch.start()
 
     def checked(self) -> tuple[str, str] | None:
-        """The button whose command is checked now, if the page still asks."""
-        if self._check and time.monotonic() - self._check_asked > CHECK_LIVES:
+        """The button whose command is checked now, if the page still asks
+        and something was said of late."""
+        now = time.monotonic()
+        if self._check and (
+            now - self._check_asked > CHECK_LIVES or now - self._check_tried > CHECK_IDLE
+        ):
             self.check(None)
         return self._check
 
+    def _watch_check(self) -> None:
+        """Ends a check that is over even when nobody says a word after it:
+        what the microphone heard is not kept longer than the check."""
+        while True:
+            time.sleep(min(CHECK_LIVES, CHECK_IDLE) / 5)
+            with self._check_lock:
+                if self.checked() is None:
+                    self._check_watch = None
+                    return
+
     def check_status(self) -> dict:
         """What the page shows of the check. Asking keeps the check going."""
-        with self._lock:
+        with self._check_lock:
             if self._check:
                 self._check_asked = time.monotonic()
             return {"button": self._check, "state": self.state, "tries": list(self.tries)}
@@ -551,16 +577,23 @@ class Voice:
 
     def _tried(self, said: dict, sound: bytes) -> None:
         try:
+            # A phone whose "talk" button was held for the try is told nothing,
+            # and is not taken for the one that says the next command.
+            self._heard(None)
+        except Exception:
+            log.exception("The phones could not be told of a try of the check")
+        try:
             # Without the commands to choose of: so the user sees what the
             # words sound like to the model, and why a command is not heard.
             alone = self._engine.hear(sound, None) if self._engine else ""
         except Exception:
             log.exception("A try of the check could not be heard")
             alone = ""
-        with self._lock:
+        with self._check_lock:
             if self._check != self._checked_now:
                 return  # the check ended while this was said
             number = next(self._numbers)
+            self._check_tried = time.monotonic()
             self.tries.append(
                 {
                     "id": number,
