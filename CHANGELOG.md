@@ -1,5 +1,41 @@
 # Изменения / Changelog
 
+## 0.13.0
+
+Кнопки можно нажимать голосом.
+
+- **Голосовые команды.** Скажите команду кнопки в микрофон ПК, и программа нажмёт её клавиши. Голос включается в блоке «Голос» на странице ПК. Речь распознаётся на самом ПК, звук никуда не отправляется. Пока программа слышит только русские команды.
+- **Модель скачивается отдельно.** Когда вы включаете голос, программа предлагает скачать модель русской речи: 44 МБ с сайта авторов движка Vosk. Файл принимается, только если совпал с контрольной суммой, записанной в программе. Без вашего нажатия ничего не скачивается.
+- **Слушает по нажатию.** Программа слушает, только пока зажата клавиша «говорю» (по умолчанию правый Ctrl, выбирается из восьми) или кнопка «Держите и говорите», которая появилась внизу пульта в телефоне. Говорить нужно в микрофон ПК. Микрофон открыт, пока голос включён; звук вне нажатия не разбирается и не хранится.
+- **Только в окне игры.** Голос работает у игры, привязанной к окну, и только пока это окно активно: ослышка не нажмёт клавишу в другой программе.
+- **Команда и ответ у кнопки.** В настройках кнопки появился блок «Голос». Пустая команда — это подпись кнопки. Варианты пишутся через «;», необязательная часть — в квадратных скобках: `[выпустить;]шасси`. Редактор предупреждает о команде, которую трудно услышать или легко спутать с другой.
+- **Программа отвечает.** На команду она говорит фразу кнопки голосом Windows: «Шасси» — «Шасси выпущены». У переключателя два ответа, при включении и при выключении. Вместо фразы можно выбрать короткий сигнал или тишину, а также устройство, в котором звучит ответ.
+- **Проверка команды.** «Проверить голосом» в настройках кнопки показывает, как программа вас слышит: команду говорят несколько раз, и каждая попытка видна в списке, её можно прослушать, а услышанное — одной кнопкой добавить в команду ещё одним вариантом. Клавиши при проверке не нажимаются.
+- **Образец Star Citizen** получил русские команды и ответы на двух языках. Панель, поставленную прежней версией, программа не меняет: возьмите свежий набор на странице «Sets / Наборы» или впишите команды сами.
+
+Команды и ответы хранятся в файле панели, и его формат стал пятым. Панели и наборы прежних версий читаются как раньше. Набор, в котором есть команды или ответы, прежние версии не откроют и попросят обновить программу; эта версия записывает пятый формат в каждую панель, которую сохраняет.
+
+`GameRemote.exe` вырос с 25 до 41 МБ: в нём теперь движок распознавания речи.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+Buttons can be pressed by voice.
+
+- **Voice commands.** Say the command of a button into the microphone of the PC, and the program presses its keys. The voice is turned on in the block "Voice" on the page of the PC. The speech is recognised on the PC itself; no sound is sent anywhere. For now the program hears Russian commands only.
+- **The model is downloaded apart.** When you turn the voice on, the program offers to download the model of Russian speech: 44 MB from the site of the makers of the Vosk engine. The file is accepted only when it matches the checksum written in the program. Nothing is downloaded without your click.
+- **It listens while you hold.** The program listens only while the "talk" key is held (the right Ctrl by default, one of eight to choose of) or the "Hold and speak" button that now stands at the bottom of the remote on a phone. The command is said into the microphone of the PC. The microphone is open while the voice is on; sound outside the hold is neither recognised nor kept.
+- **Only in the window of the game.** Voice works in a game that is bound to a window, and only while that window is active: a word heard wrong presses no key in another program.
+- **A command and an answer of a button.** The settings of a button have a block "Voice". An empty command is the label of the button. Several ways to say it are divided by ";", a part that may be left unsaid stands in square brackets. The editor warns of a command that is hard to hear or easy to take for another.
+- **The program answers.** To a command it says the phrase of the button with a voice of Windows. A toggle has two answers, for turning on and for turning off. A short sound or silence can be chosen in place of the phrase, and the device the answer sounds through.
+- **Checking a command.** "Check by voice" in the settings of a button shows how the program hears you: the command is said several times, every try is listed and can be played, and what was heard is added to the command as one more way to say it with one button. No key is pressed during the check.
+- **The Star Citizen sample** has Russian commands and answers in both languages. A panel installed by an earlier version is not changed: take the fresh set from the page "Sets", or write the commands yourself.
+
+Commands and answers are kept in the file of a panel, and its format is now the fifth. Panels and sets of earlier versions are read as before. A set that has commands or answers is not opened by earlier versions, which ask to update the program; this version writes the fifth format into every panel it saves.
+
+`GameRemote.exe` grew from 25 to 41 MB: the engine that recognises speech is in it now.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.12.1
 
 Телефон может писать на кнопках клавиши, которые они нажимают.
