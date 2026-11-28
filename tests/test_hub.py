@@ -511,7 +511,27 @@ def test_a_phone_is_told_why_what_it_said_pressed_nothing(state):
         await hub.voice_heard("unheard")
 
     asyncio.run(scenario())
-    assert told == [("near", {"type": "unheard", "reason": "not_focused"})]
+    # No game is bound to a window here: switching to the game would not help.
+    assert told == [("near", {"type": "unheard", "reason": "voice_no_window"})]
+
+
+def test_a_phone_is_told_to_switch_to_the_game_when_one_has_a_window(state, tmp_path):
+    add_macro(state, tmp_path, [{"keys": "KeyW"}])  # binds the demo panel to X4.exe
+    hub, told = state.hub, []
+    hub.hears = True
+    hub.connections = {"near": SimpleNamespace(id="near", ws="near")}
+
+    async def send(ws, message):
+        told.append(message["reason"])
+
+    hub._send = send
+
+    async def scenario():
+        await hub._dispatch(hub.connections["near"], {"type": "talk", "on": True})
+        await hub.voice_heard("not_focused")
+
+    asyncio.run(scenario())
+    assert told == ["not_focused"]
 
 
 # -- macros -------------------------------------------------------------------

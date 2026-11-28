@@ -105,6 +105,11 @@ def spoken(button) -> list[str]:
     return [label] if label else []  # a label of signs only has nothing to say
 
 
+# The common words are kept without "ё", as they are compared; the engine
+# knows this one only with it, and would leave it out otherwise.
+SPELT = {"еще": "ещё"}
+
+
 def grammar(phrases: list[str], knows: Callable[[str], bool]) -> list[str]:
     """What the engine listens for: the phrases whose every word it knows, and
     the commonest words of talk that no phrase has, for it to take other talk
@@ -112,7 +117,7 @@ def grammar(phrases: list[str], knows: Callable[[str], bool]) -> list[str]:
     would drop the word and hear the rest of the phrase as if it were all."""
     known = [phrase for phrase in phrases if all(knows(word) for word in phrase.split())]
     taken = {word for phrase in known for word in plain(phrase).split()}
-    return [*dict.fromkeys(known), *sorted(COMMON - taken)]
+    return [*dict.fromkeys(known), *sorted(SPELT.get(word, word) for word in COMMON - taken)]
 
 
 def heard(text: str, commands: list[tuple[T, str]]) -> T | None:

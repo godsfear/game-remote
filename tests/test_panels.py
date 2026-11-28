@@ -26,6 +26,7 @@ from game_remote.panels import (
     unpack_set,
 )
 from game_remote.state import build_state
+from game_remote.voice import advice, spoken
 from game_remote.web import sample_dir
 
 
@@ -158,6 +159,31 @@ def test_packaged_panels_are_valid_in_both_languages(russian):
     assert sample.language is None
     for panel in (demo_panel(russian), sample):
         assert Panel.model_validate(panel.model_dump()) == panel
+
+
+def test_the_sample_is_pressed_by_voice_in_russian_and_answers_in_both_languages():
+    packed = read_set(sample_dir(SAMPLE_ID))
+    russian, english = packed.in_language("ru"), packed.in_language("en")
+    assert (russian.format, english.format) == (5, 5)
+    # Every button has a Russian command of its own, and none is like another's.
+    assert all(button.voice for button in russian.buttons) and advice(russian) == {}
+    said = {button.id: spoken(button) for button in russian.buttons}
+    assert said["landing-gear"] == ["выпустить шасси", "убрать шасси", "шасси"]
+    assert said["flight-ready"] == ["готовность к полёту", "готовность"]
+    # The engine hears Russian only, for now: the English buttons keep their
+    # labels for a command, and have answers for the day it hears English.
+    assert not any(button.voice for button in english.buttons)
+    for panel, gear_down, gear_up in (
+        (russian, "Шасси выпущены", "Шасси убраны"),
+        (english, "Gear down", "Gear up"),
+    ):
+        gear = panel.button("landing-gear")
+        assert (gear.reply, gear.reply_off) == (gear_down, gear_up)
+        toggles = [button for button in panel.buttons if button.type == "toggle"]
+        assert len(toggles) == 5 and all(button.reply and button.reply_off for button in toggles)
+        assert not any(button.reply_off for button in panel.buttons if button.type != "toggle")
+    # The sample stays without a window: its first check is made in Notepad.
+    assert russian.window is None
 
 
 def test_background_and_shape_are_checked():

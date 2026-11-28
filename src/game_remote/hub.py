@@ -19,6 +19,7 @@ Protocol (JSON over WebSocket):
     phone -> PC   {"type": "talk", "on": true}               its "talk" button is held
     PC -> phone   {"type": "voice", "on": true}              the PC hears commands, or not
     PC -> phone   {"type": "unheard", "reason": "not_focused"}   what it said pressed nothing
+                  (also "unheard", "voice_no_window", or why a press was refused)
     phone -> PC   {"type": "flip", "id": 9, "panel": "x4", "button": "lights"}
     PC -> phone   {"type": "lit", "panel": "x4", "button": "lights", "on": true}
     PC -> phone   {"type": "active", "panels": ["x4"]}       another window is active
@@ -479,6 +480,11 @@ class RemoteHub:
         talked, self.talked = self.talked, {}
         if reason is None:
             return
+        if reason == "not_focused" and not any(
+            loaded.panel.window for loaded in self.store.panels.values()
+        ):
+            # No game has a window at all: switching to the game will not help.
+            reason = "voice_no_window"
         # A touch too short to be a command is never heard, and stays here:
         # it is not told about what the keyboard said much later.
         fresh = time.monotonic() - TALKED_LATELY

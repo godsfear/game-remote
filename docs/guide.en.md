@@ -53,7 +53,7 @@ The ready-made Star Citizen panel presses these keys:
 | | Laugh | right Ctrl + B |
 | | Dance | right Ctrl + Y |
 
-The buttons marked "hold" keep the key down while the finger is on the button. The buttons marked "toggle" are lit while what they switch is on; "Landing gear" and "Coupled" are lit from the start, because a ship appears with its gear down and coupled. Compare the keys with the settings of the game: where they differ or are not set there, change them in the editor or set them in the game. The panel is not tied to the window of the game, so the first check in Notepad works; the card of the game ties it. The panel is installed once: when it is deleted, it does not come back. Game Remote is not affiliated with the developers of Star Citizen.
+The buttons marked "hold" keep the key down while the finger is on the button. The buttons marked "toggle" are lit while what they switch is on; "Landing gear" and "Coupled" are lit from the start, because a ship appears with its gear down and coupled. Compare the keys with the settings of the game: where they differ or are not set there, change them in the editor or set them in the game. The panel is not tied to the window of the game, so the first check in Notepad works; the card of the game ties it. Its buttons have answers for voice commands, and Russian commands in the Russian labels: the section [Voice](#voice) tells how to turn them on. The panel is installed once: when it is deleted, it does not come back. Game Remote is not affiliated with the developers of Star Citizen.
 
 ## The remote on the phone
 
@@ -83,7 +83,7 @@ A game can have a cover: it shows in the list of games on the phone. "Background
 
 There is nothing to save: changes are written by themselves, and a panel that is open on a phone updates at once. A deleted game is not erased, it is moved to `%LOCALAPPDATA%\GameRemote\trash`.
 
-When a new version is out, the line "Game Remote … is out" appears at the top of the page with a link to the page of the release: download the new `GameRemote.exe` there and start it in place of the old one. The program itself downloads nothing. To learn about the version, it asks GitHub for the number of the latest release a minute after its start and then once a day; this is the only request it sends to the internet, and it says nothing about you or your PC but the network address any site sees. When GitHub does not answer, it asks again in an hour, and then less and less often. The box "Check GitHub for a new version" at the bottom of the page turns the check off. The first request waits a minute for this reason: clear the box right after the first start, and the program never asks GitHub.
+When a new version is out, the line "Game Remote … is out" appears at the top of the page with a link to the page of the release: download the new `GameRemote.exe` there and start it in place of the old one. The program itself downloads nothing. To learn about the version, it asks GitHub for the number of the latest release a minute after its start and then once a day; this is the only request it sends to the internet by itself, and it says nothing about you or your PC but the network address any site sees. When GitHub does not answer, it asks again in an hour, and then less and less often. The box "Check GitHub for a new version" at the bottom of the page turns the check off. The first request waits a minute for this reason: clear the box right after the first start, and the program never asks GitHub.
 
 The box "Start with Windows" in the same place turns the autostart on: when you sign in to Windows the program starts by itself and shows its icon in the tray, without opening the page in the browser. For that the program writes one line into the startup list of your account; clear the box and the line is gone. When you switch Game Remote off in the startup list of Windows itself (in the Task Manager or in Settings), the box is cleared too; tick it again, and the autostart is on. When you downloaded a new `GameRemote.exe` or moved the file, run it once: the autostart switches to that copy. Windows starts the program this way without administrator rights: when your game runs as administrator, you still have to start the program by hand as administrator.
 
@@ -92,6 +92,71 @@ To quit: the tray icon → "Quit", or the button "Quit Game Remote" at the botto
 When the game runs as administrator, Game Remote must run as administrator too (right click → "Run as administrator"). Otherwise Windows drops the presses, and the phone says why. Such programs are marked "runs as administrator" in the list of windows.
 
 When the window of another program becomes active while a button is held, the keys that are down are released by themselves.
+
+## Voice
+
+A button of a panel can be pressed by voice: say its command into the microphone of the PC, and the program presses the keys of the button and answers aloud. Voice is one more way to press a button that is already made: the window of the game, toggles and macros work as they do for a touch on the phone. The speech is recognised on your PC; no sound is sent anywhere.
+
+### Turning it on
+
+1. In the block "Voice" on the page of the PC tick "Press buttons by voice".
+2. Press "Download the model". The model of Russian speech weighs 44 MB. The program takes it from the site of the makers of the Vosk engine (`alphacephei.com`) and accepts it only when the file matches the checksum written in the program itself. The model goes to `%LOCALAPPDATA%\GameRemote\voice` and is downloaded once.
+3. Bind the game to a window: "Choose a window" in the card of the game. Voice works only in a game that is bound to a window, and only while that window is active: a word heard wrong must not press a key in another program. Notepad will do for a first try.
+
+The same block chooses the microphone and the "talk" key, and the line "Heard" shows what the program heard last and which button it pressed.
+
+### How to speak
+
+The program listens only while the "talk" key is held, or the "Hold and speak" button of the remote on a phone. Hold it, say the command, let it go.
+
+- **The key** is the right Ctrl by default; the block "Voice" offers eight, the side buttons of a mouse among them. The program only asks Windows whether the key is down and does not take it away: the game gets the key too, so choose one the game does not use.
+- **The button on the phone** appears at the bottom of the remote while the PC is ready to listen. The command is still said into the microphone of the PC: a phone is no microphone. When a command pressed nothing, the remote shows why.
+- A command has to be said whole and alone. Words before or after it make the phrase ordinary talk, and the program presses nothing.
+- Outside the window of a game the program is silent: there the "talk" key is a key like any other.
+
+### The command of a button
+
+The settings of a button have a block "Voice". An empty command is the label of the button. Write a command of your own the way it sounds.
+
+- Several ways to say it are divided by ";": `свет;фары` — either word presses the button.
+- A part in square brackets may be left unsaid: `[выпустить;убрать;]шасси` stands for "шасси", "выпустить шасси" and "убрать шасси".
+
+While you write a command, the editor warns under the field of what makes it hard to hear: a number written in figures, letters of two alphabets in one phrase, a command of one or two letters, a command that is a common word of talk, the same command or one much like it at another button. When the model is there, it also names a word the engine does not know: such a command is never heard and has to be replaced.
+
+Accuracy comes from choosing the commands. Short words and phrases that are not like one another are heard best.
+
+### Checking a command
+
+"Check by voice" under the command shows how the program hears you. Say the command several times, holding the "talk" key or the button on a phone. Every try is listed: heard as this button, as another one, or as no command at all; what the model takes the words for without the list of commands; a warning when the try was very quiet. "Play" plays what the microphone recorded.
+
+When a try was heard wrong, "Add "…" to the command" writes what was heard as one more way to say it: `шасси` becomes `шасси;шоссе`. It is an ordinary part of the command: it shows in the field, it can be erased, and it travels with the set when you share it.
+
+While the check goes on no key is pressed and the program does not answer aloud, and the game need not run: the command is matched with all the commands of that panel in whatever window. The sound of the tries is kept in memory only and is erased when the check ends. The check ends with "End the check", with another button chosen, with the page closed — or by itself after three minutes without a try.
+
+### The answer of the program
+
+When a button was pressed by voice, the program answers. In the block "Voice" of a button this is the field "The answer of the program". A toggle has two answers, for turning on and for turning off: "Gear down" and "Gear up". Of several answers divided by ";" the program says one at random. An empty answer is the label of the button.
+
+What exactly sounds is chosen in the block "Voice" on the page of the PC:
+
+- **Says the phrase of the button**, with a voice built into Windows. A Russian phrase is said by a Russian voice, anything else by an English one; when Windows has no voice of that language, a tone sounds instead.
+- **A short sound:** a high one when the button was pressed, a low one when it was not.
+- **None.**
+
+"Where the answer sounds" chooses the output device: the headphones and not the speakers, for one. When the chosen device is off, the answer goes where Windows plays sound by default, and back to the device as soon as it is on.
+
+When a command pressed nothing, the program says so in Russian: that the command was not understood, or that the press did not work. When you hold the "talk" key, it stops talking in the middle of a word.
+
+### Good to know
+
+- The microphone is open all the while the voice is on, and Windows shows it with its own sign. Sound outside the hold of the key is neither recognised nor kept, but for a quarter of a second before the hold: without it the beginning of a command would be cut off.
+- For now the program hears Russian commands only. Answers can be in Russian and in English.
+- A "hold" button is pressed briefly by voice, like a quick touch. A command said again stops a macro that runs.
+- The answer of a toggle rests on the count of the program itself: it does not see the game. When the light and the game went apart, set the light right with a long touch on the phone, as before.
+- A microphone or a headset that is turned on after the program started is found by the program itself.
+- With the engine of the voice `GameRemote.exe` weighs about 41 MB.
+
+The ready-made Star Citizen panel has Russian commands and answers in both languages. They are in the Russian labels of the set, so they come when the panel is installed in Russian; in the English panel only the answers are written, for the day the program hears English. To use them, turn the voice on and bind the panel to the window of the game. A panel installed by an earlier version is not changed: take the fresh set from the page [Sets](https://github.com/godsfear/game-remote/releases/tag/panel-sets) and import it in place of the old one, or write the commands yourself.
 
 ## The panel file
 
@@ -185,6 +250,7 @@ A translation is added to the zip by hand. Unpack the set: `panel.json` names th
 | `name` | The name of the game. Optional |
 | `screens` | The names of all screens, in the same order as in `panel.json`. Optional |
 | `labels` | The labels of the buttons by their `id`. A button that is not here keeps its label of `panel.json` |
+| `voice`, `reply`, `reply_off` | The voice commands and the answers of the buttons in this language, by their `id`: `"voice": { "landing-gear": "шасси" }`. A command and an answer are said in their own language, so they are not taken from `panel.json`: a button that is not here is pressed by its label in this language, and answers with it. Only a toggle has `reply_off`. A set with these fields has to be of format 5 |
 
 A translation does not name keys or pictures: they are the same for all languages.
 

@@ -82,10 +82,13 @@ def test_a_phrase_two_buttons_answer_to_presses_none():
 def test_the_engine_listens_for_known_phrases_and_common_words():
     knows = lambda word: word != "витол"  # noqa: E731
     listened = grammar(["шасси", "включить витол", "давай", "шасси"], knows)
+    # The engine is given a common word as it knows it, with its "ё".
+    assert "ещё" in listened and "еще" not in listened
     # A phrase with a word the engine does not know is left out whole.
     assert listened[:2] == ["шасси", "давай"] and "включить витол" not in listened
     # A common word that is a command is not listened for as other talk.
-    assert listened.count("давай") == 1 and set(listened[2:]) == COMMON - {"давай"}
+    assert listened.count("давай") == 1
+    assert set(listened[2:]) == COMMON - {"давай", "еще"} | {"ещё"}
 
 
 def test_the_answers_of_a_button():

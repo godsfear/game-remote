@@ -20,6 +20,7 @@ Game Remote превращает телефон или планшет в пул�
 - **Вид игры без графического редактора:** одна плитка под все кнопки и значки из трёх сотен готовых, с поиском по названию.
 - **Кнопки «нажать», «держать» и «переключатель»,** можно нажимать несколько сразу. Переключатель светится, пока включено то, что он включает.
 - **Макросы:** одно касание нажимает несколько клавиш подряд, с паузами. Макрос работает только в окне своей игры и останавливается вторым касанием.
+- **Голос:** кнопку можно нажать, сказав её команду в микрофон ПК, и программа ответит своей фразой: «Шасси» — «Шасси выпущены». Речь распознаётся на вашем ПК, без облака. Пока только по-русски.
 - **Экраны:** кнопки одной игры раскладываются по нескольким экранам, на телефоне их переключают вкладки.
 - **Наборы:** игру можно сохранить в один файл и поделиться ею, чужой набор — импортировать. У набора могут быть подписи на нескольких языках. Готовые наборы сообщества можно [скачать](https://github.com/godsfear/game-remote/releases/tag/panel-sets); как добавить свой, написано в папке [sets](sets/README.md).
 - **Привязка к окну игры:** нажатие не попадёт в чат или браузер, а телефон сам открывает панель игры, в окно которой вы переключились.
@@ -41,7 +42,7 @@ Game Remote превращает телефон или планшет в пул�
 - Игры с античитом, который отбрасывает программный ввод, нажатия не видят. Так ведёт себя Undecember. Обходить такую защиту Game Remote не будет.
 - Если игра запущена от администратора, Game Remote тоже нужно запустить от администратора.
 - Связь между телефоном и ПК не шифруется, и пульт отвечает только устройствам домашней сети. Не пользуйтесь программой в чужой или общественной Wi-Fi.
-- Через минуту после запуска и затем раз в сутки программа спрашивает у GitHub номер последней версии и сообщает в редакторе, если вышла новая. Если GitHub не ответил, она спросит ещё раз через час, а дальше всё реже. Больше она в интернет не обращается; сама ничего не скачивает. Проверка отключается галочкой внизу страницы на ПК; если снять её в первую минуту, не уйдёт ни одного запроса.
+- Через минуту после запуска и затем раз в сутки программа спрашивает у GitHub номер последней версии и сообщает в редакторе, если вышла новая. Если GitHub не ответил, она спросит ещё раз через час, а дальше всё реже. Больше она сама в интернет не обращается и сама ничего не скачивает. Модель для голосовых команд (44 МБ) она скачивает один раз, когда вы нажмёте «Скачать модель». Проверка отключается галочкой внизу страницы на ПК; если снять её в первую минуту, не уйдёт ни одного запроса.
 
 Как устроена программа и почему: [концепт](CONCEPT.md), [план разработки](PLAN.md), [список изменений](CHANGELOG.md).
 
@@ -60,6 +61,7 @@ Game Remote turns a phone or tablet into a button panel for Windows games. You b
 - **The look of a game without a graphics editor:** one tile under all the buttons and icons out of three hundred ready ones, with a search by name.
 - **Tap, hold and toggle buttons,** several at a time. A toggle is lit while what it switches is on.
 - **Macros:** one touch presses several keys one after another, with pauses. A macro works only in the window of its game, and a second touch stops it.
+- **Voice:** a button can be pressed by saying its command into the microphone of the PC, and the program answers with a phrase of its own. The speech is recognised on your PC, with no cloud. For now it hears Russian commands only.
 - **Screens:** the buttons of one game can be grouped into several screens; tabs on the phone switch between them.
 - **Sets:** a game can be saved into one file and shared, and someone else's set imported. A set can carry its labels in several languages. Ready-made sets from the community can be [downloaded](https://github.com/godsfear/game-remote/releases/tag/panel-sets); the folder [sets](sets/README.md) says how to add yours.
 - **Bound to the game's window:** a press never lands in a chat or a browser, and the phone opens the panel of the game you switched to by itself.
@@ -81,7 +83,7 @@ Details are in the [guide](docs/guide.en.md).
 - Games whose anti-cheat drops synthetic input do not see the presses. Undecember is one. Game Remote will not work around such protection.
 - If the game runs as administrator, Game Remote must run as administrator too.
 - Traffic between the phone and the PC is not encrypted, and the remote answers only devices of the home network. Do not use the program on someone else's or public Wi-Fi.
-- A minute after its start and then once a day the program asks GitHub for the number of the latest version, and the editor tells when a newer one is out. When GitHub does not answer, it asks again in an hour, and then less and less often. It sends nothing else to the internet and downloads nothing by itself. The box at the bottom of the page on the PC turns the check off; cleared within the first minute, it stops every request.
+- A minute after its start and then once a day the program asks GitHub for the number of the latest version, and the editor tells when a newer one is out. When GitHub does not answer, it asks again in an hour, and then less and less often. It sends nothing else to the internet and downloads nothing by itself. The model for voice commands (44 MB) is downloaded once, when you press "Download the model". The box at the bottom of the page on the PC turns the check off; cleared within the first minute, it stops every request.
 
 Design notes, in Russian: [concept](CONCEPT.md), [plan](PLAN.md). [Changelog](CHANGELOG.md).
 

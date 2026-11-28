@@ -141,10 +141,12 @@ def _library():
 
 
 def engine_ready() -> bool:
-    """Whether the engine can be used here at all: its libraries are there
-    and Windows loads them."""
+    """Whether this copy of the program can hear at all: the libraries of the
+    engine and of the sound are there, and Windows loads them. No microphone
+    is opened for that."""
     try:
         _library()
+        import sounddevice  # noqa: F401
     except Exception:
         log.info("The engine of the voice is not here", exc_info=True)
         return False
