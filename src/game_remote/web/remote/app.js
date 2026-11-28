@@ -40,6 +40,7 @@ const el = {
   keys: document.getElementById('menu-keys'),
   vibration: document.getElementById('menu-vibration'),
   delay: document.getElementById('menu-delay'),
+  talk: document.getElementById('talk'),
 };
 
 const store = {
@@ -252,6 +253,7 @@ function onMessage(message) {
       setStatus('online');
     }
     dropAllPresses();
+    if (message.type === 'welcome') showTalk(message.voice === true);
     panels = message.panels || [];
     const game = message.type === 'welcome' ? gameToFollow(message.active) : null;
     if (game) follow(game);
@@ -262,6 +264,8 @@ function onMessage(message) {
     releaseAll(); // before the panel changes: the PC is told which buttons go up
     follow(game);
     buzz([12, 40, 12, 40, 12]); // three short pulses: the screen is another one now
+  } else if (message.type === 'voice') {
+    showTalk(message.on === true);
   } else if (message.type === 'released') {
     dropAllPresses(); // the game lost focus and the PC let go of the held keys
   } else if (message.type === 'lit') {
@@ -374,6 +378,34 @@ function dropAllPresses() {
   }
   pressed.clear();
   waiting.clear();
+  el.talk.classList.remove('down'); // the PC forgets it with the connection
+}
+
+// ---- the "talk" button -----------------------------------------------------
+// Held while a voice command is said, like the key on the keyboard of the PC.
+// It is there only while the PC hears commands.
+
+function showTalk(on) {
+  if (el.talk.hidden === !on) return;
+  talk(false);
+  el.talk.hidden = !on;
+  layout(); // the buttons have more room, or less
+}
+
+function talk(on) {
+  if (el.talk.classList.contains('down') === on) return;
+  el.talk.classList.toggle('down', on);
+  send({ type: 'talk', on });
+  if (on) buzz(12);
+}
+
+el.talk.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  try { el.talk.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
+  talk(true);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  el.talk.addEventListener(type, () => talk(false));
 }
 
 function releaseAll() {
@@ -391,6 +423,7 @@ function releaseAll() {
 // phone started. Moving about in the remote itself leaves a macro running.
 function leavePage() {
   releaseAll();
+  talk(false);
   const running = panels.some((game) => game.buttons.some((button) => button.type === 'macro' && button.on));
   if (running) send({ type: 'stop' });
 }

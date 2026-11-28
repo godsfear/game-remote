@@ -69,6 +69,8 @@ PRESSED_AS = {
     "caps": "CapsLock",
     "scroll": "ScrollLock",
 }
+# The states in which a command can be said.
+HEARS = ("ready", "listening")
 # How often, in seconds, the listener looks whether a microphone came or went.
 LOOK_FOR_MICROPHONES = 2.0
 # How long, in seconds, until a microphone that could not be opened is tried again.
@@ -370,7 +372,9 @@ class Voice:
     heard last. ``settings`` gives the choices of the user (``voice``,
     ``voice_key``, ``voice_microphone``, ``voice_reply``); ``commands`` and
     ``press`` are the hub's, as ``Listener`` takes them; ``reply`` gives what
-    is said when a button was pressed, and ``speaker`` says it."""
+    is said when a button was pressed, and ``speaker`` says it; ``talking``
+    tells whether a phone holds its "talk" button, which is as good as the
+    key; ``hears`` is told when commands begin and cease to be heard."""
 
     def __init__(
         self,
@@ -385,21 +389,32 @@ class Voice:
         key: Callable[[str], bool] = key_down,
         reply: Callable[[object], str] = lambda button: "",
         speaker: Speaker | None = None,
+        talking: Callable[[], bool] = lambda: False,
+        hears: Callable[[bool], None] = lambda on: None,
     ) -> None:
         self.folder, self.model = folder, model
         self._reply, self._speaker = reply, speaker
+        self._talking, self._hears, self._state = talking, hears, "off"
         self._settings, self._commands, self._press = settings, commands, press
         self._fetch, self._make_engine, self._microphone, self._key = fetch, engine, microphone, key
         self._lock = threading.RLock()
         self._fetching = False
         self._listener: Listener | None = None
         self._engine: Engine | None = None
-        # off, no_model, fetching, starting, ready, listening, no_microphone, failed
-        self.state, self.detail = "off", ""
+        self.detail = ""
         self.fetched = 0
         self.last: dict | None = None
-        # A phone holds its "talk" button: as good as the key.
-        self.talk = False
+
+    @property
+    def state(self) -> str:
+        """off, no_model, fetching, starting, ready, listening, no_microphone, failed"""
+        return self._state
+
+    @state.setter
+    def state(self, state: str) -> None:
+        was, self._state = self._state, state
+        if (was in HEARS) != (state in HEARS):
+            self._hears(state in HEARS)
 
     def has_model(self) -> bool:
         return (self.folder / self.model.name / "am" / "final.mdl").is_file()
@@ -425,7 +440,7 @@ class Voice:
                 self._listener = Listener(
                     self._load,
                     functools.partial(self._microphone, user.voice_microphone),
-                    lambda: self.talk or self._key(self._settings().voice_key),
+                    lambda: self._talking() or self._key(self._settings().voice_key),
                     self._commands,
                     self._press,
                     self._tell,

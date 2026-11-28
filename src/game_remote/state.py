@@ -88,6 +88,13 @@ def _in_loop(state: AppState, work, otherwise, seconds: float = 3.0):
     return asyncio.run_coroutine_threadsafe(work, state.loop).result(seconds)
 
 
+def _voice_hears(state: AppState, on: bool) -> None:
+    """The voice began or ceased to hear commands: the hub tells the phones."""
+    state.hub.hears = on  # right away: a phone that connects now is told the truth
+    if state.loop is not None:
+        asyncio.run_coroutine_threadsafe(state.hub.set_hears(on), state.loop)
+
+
 def _no_model(model: Model, into: Path, progress: Callable[[int], None]) -> None:
     raise OSError("test mode asks nothing outside the PC")
 
@@ -144,6 +151,8 @@ def build_state(
         speaker=None
         if fake_input
         else Speaker(settings.data_dir / "voice", lambda: state.user.voice_speaker),
+        talking=lambda: bool(hub.talkers),
+        hears=lambda on: _voice_hears(state, on),
     )
     if fake_input:
         # Test mode stays on the PC: nothing is asked outside it, and the box

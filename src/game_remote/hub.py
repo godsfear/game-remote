@@ -16,6 +16,8 @@ Protocol (JSON over WebSocket):
     PC -> phone   {"type": "panels", "panels": [...]}        panels were edited
     PC -> phone   {"type": "settings", "language": "ru" | null}
     PC -> phone   {"type": "released"}                       held keys were let go
+    phone -> PC   {"type": "talk", "on": true}               its "talk" button is held
+    PC -> phone   {"type": "voice", "on": true}              the PC hears commands, or not
     phone -> PC   {"type": "flip", "id": 9, "panel": "x4", "button": "lights"}
     PC -> phone   {"type": "lit", "panel": "x4", "button": "lights", "on": true}
     PC -> phone   {"type": "active", "panels": ["x4"]}       another window is active
@@ -154,6 +156,12 @@ class RemoteHub:
         # Who presses the buttons that are said aloud: like a phone, but none
         # is connected, and nothing is sent to it.
         self.voice = Connection("voice", None, "", Device("voice", "voice", 0.0, None))
+        # Whether the PC hears voice commands now ("welcome" says so, and
+        # "voice" when it changes), and the phones that hold their "talk"
+        # button: as good as the key on the keyboard. A phone that goes away
+        # holds it no more.
+        self.hears = False
+        self.talkers: set[str] = set()
 
     # -- connection lifecycle -------------------------------------------------
 
@@ -183,6 +191,7 @@ class RemoteHub:
                 "panels": self.panels(),
                 "language": self.language,
                 "active": conn.active,
+                "voice": self.hears,
             }
             await self._send(ws, welcome)
             while conn.id in self.connections:
@@ -231,6 +240,7 @@ class RemoteHub:
 
     def _release_connection(self, conn: Connection) -> None:
         conn.held.clear()
+        self.talkers.discard(conn.id)
         self._stop_macros_of(conn)
         try:
             self.controller.release_all(conn.id)
@@ -444,6 +454,14 @@ class RemoteHub:
 
     # -- the voice --------------------------------------------------------------
 
+    async def set_hears(self, on: bool) -> None:
+        """The PC began or ceased to hear commands: the phones show their
+        "talk" button, or take it away."""
+        self.hears = on
+        if not on:
+            self.talkers.clear()
+        await self._broadcast({"type": "voice", "on": on})
+
     def voice_commands(self) -> list[tuple[tuple[str, str], str]]:
         """What can be said now: every button of the panels of the active
         window, with every phrase that presses it. A game without a window
@@ -495,6 +513,12 @@ class RemoteHub:
             if reason:
                 ack["reason"] = reason
             await self._send(conn.ws, ack)
+        elif kind == "talk":
+            # Not answered: the PC says what it heard aloud.
+            if message.get("on") is True and self.hears:
+                self.talkers.add(conn.id)
+            else:
+                self.talkers.discard(conn.id)
         elif kind == "stop":
             key = (message.get("panel"), message.get("button"))
             if key == (None, None):

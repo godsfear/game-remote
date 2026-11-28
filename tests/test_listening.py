@@ -202,7 +202,7 @@ def put_model(model, into, progress):
 
 def test_the_voice_listens_only_when_it_is_on_and_has_its_model(tmp_path):
     user = settings()
-    opened = []
+    opened, hears, phone = [], [], {"talks": False}
 
     @contextlib.contextmanager
     def microphone(name, take):
@@ -218,6 +218,8 @@ def test_the_voice_listens_only_when_it_is_on_and_has_its_model(tmp_path):
         engine=lambda folder: FakeEngine(),
         microphone=microphone,
         key=lambda name: False,
+        talking=lambda: phone["talks"],
+        hears=hears.append,
     )
     voice.apply()
     assert voice.state == "off" and voice.knows() is None
@@ -228,6 +230,12 @@ def test_the_voice_listens_only_when_it_is_on_and_has_its_model(tmp_path):
     wait_for(lambda: voice.state == "ready")
     assert voice.fetched == voice.model.size and opened == [None]
     assert voice.knows()("шасси") and not voice.knows()("витол")
+    # The "talk" button of a phone is as good as the key.
+    phone["talks"] = True
+    wait_for(lambda: voice.state == "listening")
+    time.sleep(0.3)  # long enough to be a word
+    phone["talks"] = False
+    wait_for(lambda: voice.state == "ready" and voice.last is not None)
     # Another microphone is chosen: the voice listens to that one.
     user.voice_microphone = "USB"
     voice.apply()
@@ -236,6 +244,8 @@ def test_the_voice_listens_only_when_it_is_on_and_has_its_model(tmp_path):
     voice.apply()
     assert voice.state == "off"
     assert voice.status()["model"]["from"] == "alphacephei.com"
+    # The phones were told each time commands began and ceased to be heard.
+    assert hears == [True, False, True, False]
 
 
 def test_a_model_that_did_not_come_is_said_so(tmp_path):

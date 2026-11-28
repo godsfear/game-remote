@@ -459,6 +459,30 @@ def test_panel_images_are_served_only_from_the_panel(state, tmp_path):
     assert http.get("/panel-files/nope/map.png").status_code == 404
 
 
+def test_a_phone_holds_its_talk_button_while_the_pc_hears(state):
+    hub = state.hub
+    with connect(state) as ws:
+        assert hello(ws, state)["voice"] is False
+        # While the PC does not hear, nobody talks to it.
+        ws.send_json({"type": "talk", "on": True})
+        press(ws, "down", "map")
+        assert hub.talkers == set()
+    hub.hears = True
+    with connect(state) as ws:
+        assert hello(ws, state)["voice"] is True
+        ws.send_json({"type": "talk", "on": True})
+        wait_for(lambda: len(hub.talkers) == 1)
+        ws.send_json({"type": "talk", "on": False})
+        wait_for(lambda: not hub.talkers)
+        ws.send_json({"type": "talk", "on": True})
+        wait_for(lambda: hub.talkers)
+    # The phone went away with the button held: it holds it no more.
+    wait_for(lambda: not hub.talkers)
+    hub.talkers.add("phone-9")
+    asyncio.run(hub.set_hears(False))
+    assert hub.hears is False and hub.talkers == set()
+
+
 # -- macros -------------------------------------------------------------------
 
 

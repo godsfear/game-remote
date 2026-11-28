@@ -1685,6 +1685,7 @@ async function main() {
   let activeAtWelcome; // what its "welcome" says about the active window; nothing at first
   const upsFromPhone = [];
   const downsFromPhone = [];
+  const talksFromPhone = [];
   await mock.routeWebSocket(/\/ws$/, (ws) => {
     fakePc = ws;
     ws.onMessage((text) => {
@@ -1710,6 +1711,7 @@ async function main() {
           }],
         });
       }
+      if (message.type === 'talk') talksFromPhone.push(message.on);
       if (message.type === 'up') upsFromPhone.push(message.button);
       if (message.type === 'down') downsFromPhone.push(message.button);
       if (message.type === 'ping') reply({ type: 'pong', t: message.t });
@@ -1732,6 +1734,39 @@ async function main() {
   ok('and marks its button like a press that was refused',
     (await mock.locator('.btn.rejected[data-button="b"]').count()) === 1
     && (await mock.evaluate(() => JSON.stringify(window.buzzes))).endsWith(',[30,60,30],[30,60,30]]'));
+
+  // ---- the "talk" button: held while a voice command is said -----------------
+  ok('there is no "talk" button while the PC does not hear commands', await mock.locator('#talk').isHidden());
+  const roomBefore = (await mock.locator('#grid').boundingBox()).height;
+  fakePc.send(JSON.stringify({ type: 'voice', on: true }));
+  ok('it comes when the PC begins to hear', await until(async () => (
+    (await mock.locator('#talk').isVisible()) && (await mock.locator('#talk').textContent()).trim() === 'Держите и говорите'
+  )));
+  ok('and the buttons make room for it', (await mock.locator('#grid').boundingBox()).height < roomBefore
+    && (await mock.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)));
+  const talkBox = await mock.locator('#talk').boundingBox();
+  const thumb = { x: talkBox.x + talkBox.width / 2, y: talkBox.y + talkBox.height / 2, id: 3 };
+  const talkCdp = await phone.newCDPSession(mock);
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+  ok('held, it tells the PC so', await until(async () => (
+    talksFromPhone.join() === 'true' && (await mock.locator('#talk.down').count()) === 1
+  )));
+  const toastBox = await mock.locator('#toast').boundingBox();
+  ok('what the PC refused is told above the button, not over it',
+    !toastBox || toastBox.y + toastBox.height <= talkBox.y, JSON.stringify([toastBox, talkBox]));
+  await shot(mock, 'phone-talk');
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  ok('let go, it tells that too', await until(async () => (
+    talksFromPhone.join() === 'true,false' && (await mock.locator('#talk.down').count()) === 0
+  )));
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+  await until(() => talksFromPhone.length === 3);
+  fakePc.send(JSON.stringify({ type: 'voice', on: false }));
+  ok('it goes when the PC hears no more, even under a finger', await until(async () => (
+    (await mock.locator('#talk').isHidden()) && talksFromPhone.join() === 'true,false,true,false'
+  )));
+  await talkCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await talkCdp.detach();
 
   // ---- the phone follows the game whose window is active on the PC ----------
   const shownGame = () => mock.locator('#panel-name').textContent();
