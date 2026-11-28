@@ -492,12 +492,19 @@ class RemoteHub:
         """What can be said now: every button of the panels of the active
         window, with every phrase that presses it. A game without a window
         has no voice: a phrase heard wrong must not press a key elsewhere."""
-        said = []
-        for panel_id in self.active_panels() or []:
-            loaded = self.store.get(panel_id)
-            for button in loaded.panel.buttons if loaded else []:
-                said += [((panel_id, button.id), phrase) for phrase in spoken(button)]
-        return said
+        return [
+            one for panel_id in self.active_panels() or [] for one in self.panel_commands(panel_id)
+        ]
+
+    def panel_commands(self, panel_id: str) -> list[tuple[tuple[str, str], str]]:
+        """Every button of a panel with every phrase that presses it, whatever
+        window is active: so the editor checks how a command is heard."""
+        loaded = self.store.get(panel_id)
+        return [
+            ((panel_id, button.id), phrase)
+            for button in (loaded.panel.buttons if loaded else [])
+            for phrase in spoken(button)
+        ]
 
     async def press_by_voice(self, panel_id: str, button_id: str) -> str | None:
         """Presses a button that was said aloud, like a short touch of a phone:

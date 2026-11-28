@@ -126,6 +126,37 @@ def test_test_mode_offers_its_own_windows_and_has_a_voice(client, state):
     assert state.voice.status()["state"] == "off" and state.loop is None
 
 
+def test_the_editor_checks_how_a_command_is_heard(client, state):
+    assert client.get("/api/voice/check").json() == {"button": None, "state": "off", "tries": []}
+    assert (
+        client.post("/api/voice/check", json={"panel": "demo", "button": "map"}).status_code == 403
+    )
+    gone = client.post("/api/voice/check", json={"panel": "demo", "button": "gone"}, headers=ORIGIN)
+    assert gone.status_code == 404
+    begun = client.post("/api/voice/check", json={"panel": "demo", "button": "map"}, headers=ORIGIN)
+    assert begun.json()["button"] == ["demo", "map"] and state.voice.checked() == ("demo", "map")
+    # A try, as the listener hands it over.
+    state.voice._checked_now = ("demo", "map")
+    said = {"text": "карта", "button": ("demo", "map"), "loudness": 0.4}
+    state.voice._remember(said, bytes(3200))
+    (tried,) = client.get("/api/voice/check").json()["tries"]
+    assert tried == {
+        "id": 1,
+        "text": "карта",
+        "alone": "",
+        "button": ["demo", "map"],
+        "loudness": 0.4,
+    }
+    played = client.get("/api/voice/check/1.wav")
+    assert played.headers["content-type"] == "audio/wav" and played.content[:4] == b"RIFF"
+    assert len(played.content) == 44 + 3200
+    assert client.get("/api/voice/check/2.wav").status_code == 404
+    assert client.delete("/api/voice/check").status_code == 403
+    ended = client.delete("/api/voice/check", headers=ORIGIN)
+    assert ended.json()["button"] is None and ended.json()["tries"] == []
+    assert client.get("/api/voice/check/1.wav").status_code == 404  # the sound went with the check
+
+
 def test_the_editor_turns_the_voice_on_and_chooses_how_it_listens(client, state):
     offered = client.get("/api/voice").json()
     assert offered["state"] == "off" and "rctrl" in offered["keys"]

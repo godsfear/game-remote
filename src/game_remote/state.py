@@ -154,6 +154,7 @@ def build_state(
         talking=lambda: bool(hub.talkers),
         hears=lambda on: _voice_hears(state, on),
         heard=lambda why: _in_loop(state, hub.voice_heard(why), None),
+        panel_commands=lambda panel: _in_loop(state, _call(hub.panel_commands, panel), []),
     )
     if fake_input:
         # Test mode stays on the PC: nothing is asked outside it, and the box

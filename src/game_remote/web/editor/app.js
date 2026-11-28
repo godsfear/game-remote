@@ -39,6 +39,8 @@ const el = Object.fromEntries([
   'voice-reply-label', 'voice-reply-off', 'voice-reply-off-field', 'voice-window-hint',
   'voice-on', 'voice-body', 'voice-state', 'voice-model', 'voice-model-text', 'voice-fetch',
   'voice-key', 'voice-microphone', 'voice-answer', 'voice-speaker', 'voice-last',
+  'voice-check-start', 'voice-check-off', 'voice-check-box', 'voice-check-how',
+  'voice-check-list', 'voice-check-count', 'voice-check-stop',
 ].map((id) => [id, document.getElementById(id)]));
 
 const store = {
@@ -732,6 +734,106 @@ function fillVoice(button) {
   el['voice-error'].hidden = !trouble;
   el['voice-error'].textContent = t(trouble === 'many' ? 'editor.voiceMany' : 'editor.voiceBrackets');
   fillVoiceAdvice();
+  if (checking && !checkingThis()) stopCheck(); // another button was chosen
+  showVoiceCheck();
+}
+
+// ---- the check of a voice command --------------------------------------------
+// The command of the chosen button is said several times, and the page shows
+// how the PC heard each try. Nothing is pressed meanwhile. The PC ends the
+// check by itself when this page stops asking about it.
+
+const QUIET = 0.03; // a try no louder than this was hardly said into the microphone
+let voiceHears = false; // whether the PC hears commands now
+let checking = null; // { panel, button }: whose command is checked
+let checkTimer = null;
+let triesShown = ''; // the tries as they were drawn last
+
+const checkingThis = () => Boolean(checking) && checking.panel === currentId && checking.button === selectedId;
+
+function showVoiceCheck() {
+  const on = checkingThis();
+  el['voice-check-start'].hidden = on;
+  el['voice-check-start'].disabled = !voiceHears;
+  el['voice-check-off'].hidden = on || voiceHears;
+  el['voice-check-box'].hidden = !on;
+}
+
+async function startCheck() {
+  await stopCheck();
+  const button = { panel: currentId, button: selectedId };
+  await api('/api/voice/check', { method: 'POST', body: button });
+  checking = button;
+  triesShown = '';
+  showTries({ state: 'ready', tries: [] });
+  showVoiceCheck();
+  checkTimer = setInterval(() => askCheck().catch(() => {}), 400);
+}
+
+async function stopCheck() {
+  if (!checking) return;
+  clearInterval(checkTimer);
+  checking = null;
+  showVoiceCheck();
+  await api('/api/voice/check', { method: 'DELETE' }).catch(() => {});
+}
+
+async function askCheck() {
+  if (!checkingThis()) { await stopCheck(); return; }
+  const status = await api('/api/voice/check');
+  if (checkingThis()) showTries(status);
+}
+
+function showTries({ state, tries }) {
+  const key = el['voice-key'].selectedOptions[0]?.textContent || '';
+  el['voice-check-how'].textContent = state === 'listening'
+    ? t('voiceState.listening') : t('editor.voiceCheckHow', { key });
+  const drawn = JSON.stringify(tries);
+  if (drawn === triesShown) return; // drawn anew, a button under the mouse would go
+  triesShown = drawn;
+  const heardAs = (one) => one.button?.[1] === selectedId;
+  el['voice-check-list'].replaceChildren(...tries.map((one) => {
+    const other = one.button && !heardAs(one) && currentPanel().buttons.find((b) => b.id === one.button[1]);
+    let verdict = t('voiceCheck.none');
+    if (heardAs(one)) verdict = t('voiceCheck.mine');
+    else if (other) verdict = t('voiceCheck.other', { name: other.label || other.id });
+    const li = node('li', heardAs(one) ? 'heard' : 'missed');
+    li.append(node('strong', '', verdict));
+    if (one.alone) li.append(node('span', '', t('voiceCheck.alone', { text: one.alone })));
+    if (one.loudness < QUIET) li.append(node('span', 'warning', t('voiceCheck.quiet')));
+    const play = node('button', '', t('voiceCheck.play'));
+    play.type = 'button';
+    play.addEventListener('click', () => { new Audio(`/api/voice/check/${one.id}.wav`).play().catch(() => {}); });
+    li.append(play);
+    if (!heardAs(one) && canAddToCommand(one.alone)) {
+      // The words as the model hears them become one more way to say the command.
+      const add = node('button', '', t('voiceCheck.add', { text: one.alone }));
+      add.type = 'button';
+      add.addEventListener('click', () => {
+        add.disabled = true;
+        addToCommand(one.alone);
+      });
+      li.append(add);
+    }
+    return li;
+  }));
+  el['voice-check-count'].textContent = tries.length
+    ? t('editor.voiceCheckCount', { heard: tries.filter(heardAs).length, all: tries.length }) : '';
+}
+
+// The command of the chosen button as it is said now: what is written, or
+// else the label.
+const commandNow = () => el['voice-command'].value.trim() || el['voice-command'].placeholder;
+
+function canAddToCommand(heard) {
+  const command = commandNow();
+  return Boolean(heard) && !command.split(/[;[\]]/).some((part) => part.trim() === heard)
+    && command.length + heard.length < el['voice-command'].maxLength;
+}
+
+function addToCommand(heard) {
+  el['voice-command'].value = `${commandNow()};${heard}`;
+  el['voice-command'].dispatchEvent(new Event('input')); // saved like a command that was typed
 }
 
 function fillVoiceAdvice() {
@@ -1317,6 +1419,8 @@ function renderStatus(status) {
 function showVoice(voice) {
   const megabytes = (bytes) => Math.round(bytes / 1048576);
   const { state, model } = voice;
+  voiceHears = ['ready', 'listening'].includes(state);
+  showVoiceCheck();
   el['voice-body'].hidden = state === 'off';
   const calm = ['no_model', 'fetching', 'starting'].includes(state);
   el['voice-state'].className = calm ? 'waiting' : (['no_microphone', 'failed'].includes(state) ? 'bad' : '');
@@ -1577,6 +1681,8 @@ el['copy-link'].addEventListener('click', report(copyLink));
 el.rotate.addEventListener('click', () => { wide = !wide; renderPreview(); });
 el.address.addEventListener('change', showQr);
 el['show-qr'].addEventListener('click', () => { showQrAnyway = !showQrAnyway; renderConnect(); });
+el['voice-check-start'].addEventListener('click', report(startCheck));
+el['voice-check-stop'].addEventListener('click', report(stopCheck));
 el['voice-on'].addEventListener('change', report(() => chooseVoice({ voice: el['voice-on'].checked })));
 el['voice-key'].addEventListener('change', report(() => chooseVoice({ voice_key: el['voice-key'].value })));
 el['voice-answer'].addEventListener('change', report(() => chooseVoice({ voice_reply: el['voice-answer'].value })));

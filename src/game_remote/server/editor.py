@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 from game_remote import __version__
 from game_remote.input import InputError
 from game_remote.input.keys import MODIFIERS, SCAN_CODES, is_modifier, key_label
-from game_remote.listening import KEYS, engine_ready, microphones
+from game_remote.listening import KEYS, as_wav, engine_ready, microphones
 from game_remote.netinfo import lan_addresses, local_name
 from game_remote.panels import (
     MAX_IMAGE_BYTES,
@@ -68,6 +68,13 @@ class SettingsChoice(BaseModel):
     voice_reply: Literal["off", "sound", "speech"] | None = None
     # An empty name: what Windows plays sound through by default.
     voice_speaker: str | None = Field(default=None, max_length=200)
+
+
+class Checked(BaseModel):
+    """The button whose voice command is checked."""
+
+    panel: str = Field(max_length=100)
+    button: str = Field(max_length=100)
 
 
 class DeviceName(BaseModel):
@@ -381,6 +388,37 @@ def create_editor_app(state: AppState) -> FastAPI:
         """Starts fetching the model of the engine; the status tells how it goes."""
         state.voice.fetch()
         return state.voice.status()
+
+    # The check of a command: it is said several times, and the page shows
+    # how it was heard. Nothing is pressed meanwhile (see ``Voice.check``).
+
+    @app.get("/api/voice/check")
+    async def voice_check() -> dict:
+        return state.voice.check_status()
+
+    @app.post("/api/voice/check")
+    async def begin_voice_check(body: Checked) -> dict:
+        loaded = state.store.get(body.panel)
+        if loaded is None or loaded.panel.button(body.button) is None:
+            raise HTTPException(status_code=404, detail="unknown_button")
+        state.voice.check((body.panel, body.button))
+        return state.voice.check_status()
+
+    @app.delete("/api/voice/check")
+    async def end_voice_check() -> dict:
+        state.voice.check(None)
+        return state.voice.check_status()
+
+    @app.get("/api/voice/check/{number}.wav")
+    async def voice_check_sound(number: int) -> Response:
+        """What the microphone heard in a try. It is kept in memory only, and
+        only while the check goes on."""
+        sound = state.voice.sound(number)
+        if sound is None:
+            raise HTTPException(status_code=404, detail="unknown_try")
+        return Response(
+            as_wav(sound), media_type="audio/wav", headers={"Cache-Control": "no-store"}
+        )
 
     @app.get("/api/settings")
     async def get_settings() -> dict:

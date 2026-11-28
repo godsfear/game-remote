@@ -1328,6 +1328,83 @@ async function main() {
   ok('a button that is a toggle no more keeps one answer in the file', await until(() => (
     !('reply_off' in voiced()) && voiced().reply === 'Карта открыта;Открываю карту'
   )));
+  // ---- a command is checked by voice ------------------------------------------
+  ok('a command cannot be checked while the program does not listen',
+    (await desk.locator('#voice-check-start').isDisabled()) && await desk.locator('#voice-check-off').isVisible());
+  // The PC of this check hears nothing: what it would say is made up here.
+  let checkedOnPc = null;
+  const tries = [];
+  await desk.route('**/api/status', async (route) => {
+    const response = await route.fetch();
+    const status = await response.json();
+    status.voice.state = 'ready';
+    await route.fulfill({ response, json: status });
+  });
+  await desk.route('**/api/voice/check', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') checkedOnPc = request.postDataJSON();
+    if (request.method() === 'DELETE') checkedOnPc = null;
+    const button = checkedOnPc && [checkedOnPc.panel, checkedOnPc.button];
+    await route.fulfill({ json: { button, state: 'ready', tries } });
+  });
+  // A try of a tenth of a second of silence, as the PC would hand it over.
+  const silence = Buffer.alloc(44 + 3200);
+  silence.write('RIFF', 0);
+  silence.writeUInt32LE(36 + 3200, 4);
+  silence.write('WAVEfmt ', 8);
+  for (const [value, at] of [[16, 16], [16000, 24], [32000, 28]]) silence.writeUInt32LE(value, at);
+  for (const [value, at] of [[1, 20], [1, 22], [2, 32], [16, 34]]) silence.writeUInt16LE(value, at);
+  silence.write('data', 36);
+  silence.writeUInt32LE(3200, 40);
+  await desk.route('**/api/voice/check/*.wav', (route) => route.fulfill({ body: silence, contentType: 'audio/wav' }));
+  ok('it can when the program listens', await until(async () => (
+    !(await desk.locator('#voice-check-start').isDisabled()) && await desk.locator('#voice-check-off').isHidden()
+  )));
+  await desk.click('#voice-check-start');
+  ok('the check names the key to hold, and the PC is told whose command it is', await until(async () => (
+    (await desk.locator('#voice-check-how').textContent()).includes('Правый Ctrl')
+    && checkedOnPc?.panel === 'game' && checkedOnPc?.button === voiced().id
+  )), JSON.stringify(checkedOnPc));
+  tries.push(
+    { id: 1, text: 'карта', alone: 'карта', button: ['game', voiced().id], loudness: 0.4 },
+    { id: 2, text: '', alone: 'парта', button: null, loudness: 0.01 },
+    { id: 3, text: 'связь', alone: 'связь', button: ['game', fileOfGame().buttons[1].id], loudness: 0.3 },
+  );
+  const triesShown = () => desk.locator('#voice-check-list li').allTextContents();
+  ok('every try is shown with what it was heard as', await until(async () => (await triesShown()).length === 3),
+    (await triesShown()).join(' | '));
+  const shown = await triesShown();
+  ok('a try that was this command, one that was none, and one that was another button',
+    shown[0].startsWith('эта кнопка') && shown[1].startsWith('не команда') && shown[2].startsWith('другая кнопка: Связь'),
+    shown.join(' | '));
+  ok('what the words sound like without the commands, and a try that was hardly said',
+    shown[1].includes('слышится «парта»') && shown[1].includes('очень тихо') && !shown[0].includes('очень тихо'));
+  ok('and how many were heard right', (await desk.locator('#voice-check-count').textContent()) === 'Услышано верно: 1 из 3');
+  const played = desk.waitForRequest('**/api/voice/check/2.wav');
+  await desk.locator('#voice-check-list li').nth(1).getByText('Прослушать').click();
+  ok('a try can be played', Boolean(await played));
+  const offers = () => desk.locator('#voice-check-list li button', { hasText: 'Добавить' }).allTextContents();
+  ok('what a try sounded like can be added to the command, unless it was heard right',
+    (await offers()).join('|') === 'Добавить «парта» в команду|Добавить «связь» в команду', (await offers()).join('|'));
+  await desk.locator('#voice-check-list li').nth(1).getByText('Добавить').click();
+  ok('added, it is one more way to say the command, saved like one that was typed', await until(async () => (
+    voiced().voice === 'карта 2;парта' && (await desk.locator('#voice-command').inputValue()) === 'карта 2;парта'
+  )), voiced().voice);
+  tries.push({ id: 4, text: 'карта два', alone: 'парта', button: null, loudness: 0.3 });
+  ok('and is not offered again', await until(async () => (
+    (await triesShown()).length === 4 && (await offers()).join('|') === 'Добавить «связь» в команду'
+  )), (await offers()).join('|'));
+  await shot(desk, 'pc-editor-voice-check', { fullPage: true });
+  await desk.locator('#button-list li').nth(1).click();
+  ok('another button chosen, the check ends and the PC is told', await until(async () => (
+    checkedOnPc === null && await desk.locator('#voice-check-box').isHidden()
+  )));
+  await desk.locator('#button-list li').first().click();
+  await desk.unroute('**/api/status');
+  await desk.unroute('**/api/voice/check');
+  await desk.unroute('**/api/voice/check/*.wav');
+  await until(async () => desk.locator('#voice-check-start').isDisabled());
+
   await desk.fill('#voice-command', '');
   await desk.fill('#voice-reply', '');
   ok('a button whose voice is taken away is saved without it', await until(() => (

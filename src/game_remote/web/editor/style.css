@@ -129,6 +129,18 @@ summary { cursor: pointer; }
 #voice .field { margin-top: 12px; }
 #voice-advice { color: #ffcf7a; }
 #voice-advice:empty { display: none; }
+#voice-check { margin-top: 12px; }
+#voice-check-box { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#voice-check-box p { margin: 0; }
+#voice-check-list { display: grid; gap: 10px; margin: 10px 0; padding-left: 24px; }
+#voice-check-list:empty { display: none; }
+#voice-check-list span { display: block; font-size: 14px; color: var(--muted); }
+#voice-check-list span.warning { color: #ffcf7a; }
+#voice-check-list .heard strong { color: var(--ok); }
+#voice-check-list .missed strong { color: var(--bad); }
+#voice-check-list button { margin: 4px 6px 0 0; padding: 3px 12px; font-size: 14px; }
+#voice-check-count:empty { display: none; }
+#voice-check-stop { margin-top: 10px; }
 #combo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #combo { flex: 1; min-width: 120px; padding: 9px 12px; border-radius: 9px; background: #171a22; border: 1px dashed var(--line); font-weight: 600; }
 #combo.missing { color: #ffcf7a; font-weight: 400; }

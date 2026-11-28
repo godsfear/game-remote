@@ -17,6 +17,8 @@ import contextlib
 import functools
 import hashlib
 import importlib.util
+import io
+import itertools
 import json
 import logging
 import os
@@ -27,6 +29,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import wave
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -71,6 +74,11 @@ PRESSED_AS = {
 }
 # The states in which a command can be said.
 HEARS = ("ready", "listening")
+# A check of a command in the editor keeps so many tries, with their sound,
+# and ends by itself when the page has not asked about it for so many seconds:
+# a page that was closed must not leave the voice pressing nothing.
+TRIES = 8
+CHECK_LIVES = 5.0
 # How often, in seconds, the listener looks whether a microphone came or went.
 LOOK_FOR_MICROPHONES = 2.0
 # How long, in seconds, until a microphone that could not be opened is tried again.
@@ -154,11 +162,15 @@ class Engine:
         """Whether the word is one the model can hear at all."""
         return self._lib.vosk_model_find_word(self._model, word.encode("utf-8")) >= 0
 
-    def hear(self, sound: bytes, phrases: list[str]) -> str:
+    def hear(self, sound: bytes, phrases: list[str] | None) -> str:
         """The words that were said in ``sound`` (16 kHz, 16 bit, one channel),
-        of those the phrases have. Nothing else can come out."""
-        listened = json.dumps([*phrases, "[unk]"], ensure_ascii=False).encode("utf-8")
-        recognizer = self._lib.vosk_recognizer_new_grm(self._model, float(RATE), listened)
+        of those the phrases have: nothing else can come out. Without phrases,
+        whatever the model itself takes the sound for, of all the words it knows."""
+        if phrases is None:
+            recognizer = self._lib.vosk_recognizer_new(self._model, float(RATE))
+        else:
+            listened = json.dumps([*phrases, "[unk]"], ensure_ascii=False).encode("utf-8")
+            recognizer = self._lib.vosk_recognizer_new_grm(self._model, float(RATE), listened)
         if recognizer == self._ffi.NULL:
             raise OSError("the engine could not listen for these phrases")
         try:
@@ -238,6 +250,17 @@ def open_microphone(name: str | None, take: Callable[[bytes], None]) -> Iterator
         yield
 
 
+def as_wav(sound: bytes) -> bytes:
+    """The sound as a file a browser plays."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as packed:
+        packed.setnchannels(1)
+        packed.setsampwidth(2)
+        packed.setframerate(RATE)
+        packed.writeframes(sound)
+    return out.getvalue()
+
+
 def loudness(sound: bytes) -> float:
     """How loud the loudest moment of the sound is, from 0 to 1."""
     samples = array.array("h", sound[: len(sound) // 2 * 2])
@@ -253,7 +276,8 @@ class Listener(threading.Thread):
     ``commands`` gives what can be said now, each a button and a phrase;
     ``press`` presses a button and returns why it could not, or None, or
     "stopped" when the command ended a macro that ran;
-    ``state`` is told what the listener does, ``said`` what it heard;
+    ``state`` is told what the listener does, ``said`` what it heard, with
+    the sound it heard it in;
     ``devices`` gives the microphones that are there: when they change, the
     microphone is opened anew, for the one to hear may be another now."""
 
@@ -265,7 +289,7 @@ class Listener(threading.Thread):
         commands: Callable[[], list[tuple[object, str]]],
         press: Callable[[object], str | None],
         state: Callable[[str, str], None],
-        said: Callable[[dict], None],
+        said: Callable[[dict, bytes], None],
         devices: Callable[[], object] = lambda: None,
     ) -> None:
         super().__init__(name="voice", daemon=True)
@@ -363,7 +387,8 @@ class Listener(threading.Thread):
                 "game": bool(commands),
                 "button": button,
                 "reason": reason,
-            }
+            },
+            sound,
         )
 
 
@@ -376,7 +401,9 @@ class Voice:
     tells whether a phone holds its "talk" button, which is as good as the
     key; ``hears`` is told when commands begin and cease to be heard, and
     ``heard`` after every command: None, or why it pressed nothing
-    ("not_focused" outside a game, "unheard", or what ``press`` returned)."""
+    ("not_focused" outside a game, "unheard", or what ``press`` returned);
+    ``panel_commands`` gives the commands of one panel, whatever window is
+    active, for the check of a command in the editor."""
 
     def __init__(
         self,
@@ -394,9 +421,18 @@ class Voice:
         talking: Callable[[], bool] = lambda: False,
         hears: Callable[[bool], None] = lambda on: None,
         heard: Callable[[str | None], None] = lambda why: None,
+        panel_commands: Callable[[str], list[tuple[object, str]]] = lambda panel: [],
     ) -> None:
         self.folder, self.model = folder, model
-        self._heard = heard
+        self._heard, self._panel_commands = heard, panel_commands
+        # The button whose command the editor checks, when the page asked last,
+        # and what was heard since: see ``check``.
+        self._check: tuple[str, str] | None = None
+        self._check_asked = 0.0
+        self._checked_now: tuple[str, str] | None = None
+        self.tries: list[dict] = []
+        self._sounds: dict[int, bytes] = {}
+        self._numbers = itertools.count(1)
         self._reply, self._speaker = reply, speaker
         self._talking, self._hears, self._state = talking, hears, "off"
         self._settings, self._commands, self._press = settings, commands, press
@@ -445,8 +481,8 @@ class Voice:
                     self._load,
                     functools.partial(self._microphone, user.voice_microphone),
                     lambda: self._talking() or self._key(self._settings().voice_key),
-                    self._commands,
-                    self._press,
+                    self._commands_now,
+                    self._press_now,
                     self._tell,
                     self._remember,
                     microphones,
@@ -475,7 +511,74 @@ class Voice:
             if state == "listening" and self._speaker:
                 self._speaker.hush()  # while the user speaks, the program does not
 
-    def _remember(self, said: dict) -> None:
+    # -- the check of a command -------------------------------------------------
+    # The editor has a command said several times to see how it is heard. While
+    # that goes on, what is said is matched with the commands of the panel of
+    # that button in whatever window, nothing is pressed and nothing answered,
+    # and the sound of every try is kept for the page to play.
+
+    def check(self, button: tuple[str, str] | None) -> None:
+        """Begins to check the command of a button, or ends the check."""
+        with self._lock:
+            self._check, self._check_asked = button, time.monotonic()
+            self.tries, self._sounds = [], {}
+
+    def checked(self) -> tuple[str, str] | None:
+        """The button whose command is checked now, if the page still asks."""
+        if self._check and time.monotonic() - self._check_asked > CHECK_LIVES:
+            self.check(None)
+        return self._check
+
+    def check_status(self) -> dict:
+        """What the page shows of the check. Asking keeps the check going."""
+        with self._lock:
+            if self._check:
+                self._check_asked = time.monotonic()
+            return {"button": self._check, "state": self.state, "tries": list(self.tries)}
+
+    def sound(self, number: int) -> bytes | None:
+        """What the microphone heard in a try of the check."""
+        return self._sounds.get(number)
+
+    def _commands_now(self) -> list[tuple[object, str]]:
+        self._checked_now = self.checked()
+        if self._checked_now:
+            return self._panel_commands(self._checked_now[0])
+        return self._commands()
+
+    def _press_now(self, button: object) -> str | None:
+        return None if self._checked_now else self._press(button)
+
+    def _tried(self, said: dict, sound: bytes) -> None:
+        try:
+            # Without the commands to choose of: so the user sees what the
+            # words sound like to the model, and why a command is not heard.
+            alone = self._engine.hear(sound, None) if self._engine else ""
+        except Exception:
+            log.exception("A try of the check could not be heard")
+            alone = ""
+        with self._lock:
+            if self._check != self._checked_now:
+                return  # the check ended while this was said
+            number = next(self._numbers)
+            self.tries.append(
+                {
+                    "id": number,
+                    "text": said["text"],
+                    "alone": alone,
+                    "button": said["button"],
+                    "loudness": said["loudness"],
+                }
+            )
+            self._sounds[number] = sound
+            for old in self.tries[:-TRIES]:
+                self._sounds.pop(old["id"], None)
+            del self.tries[:-TRIES]
+
+    def _remember(self, said: dict, sound: bytes = b"") -> None:
+        if self._checked_now:
+            self._tried(said, sound)
+            return
         self.last = said
         stopped = said["reason"] == "stopped"  # a macro was ended: no phrase for that
         if not said["game"]:

@@ -36,6 +36,8 @@ class FakeEngine:
         return word != "витол"
 
     def hear(self, sound, phrases):
+        if phrases is None:
+            return "шоссе"  # what the model takes the sound for by itself
         self.listened = phrases
         return self.text
 
@@ -66,7 +68,7 @@ def listener(engine, commands, key, pressed, states, said, microphone=sounding, 
         lambda: commands,
         lambda button: pressed.append(button),
         lambda state, detail: states.append(state),
-        said.append,
+        lambda what, sound: said.append(what),
         **more,
     )
 
@@ -248,6 +250,63 @@ def test_the_voice_listens_only_when_it_is_on_and_has_its_model(tmp_path):
     assert hears == [True, False, True, False]
 
 
+def test_a_command_is_checked_without_pressing_anything(tmp_path, monkeypatch):
+    user, phone, pressed, heard = settings(voice=True), {"talks": False}, [], []
+    put_model(listening.RUSSIAN, tmp_path, lambda got: None)
+    voice = Voice(
+        tmp_path,
+        lambda: user,
+        lambda: [],  # no game is active
+        pressed.append,
+        engine=lambda folder: FakeEngine("шасси"),
+        microphone=lambda name, take: sounding(take),
+        key=lambda name: False,
+        talking=lambda: phone["talks"],
+        heard=heard.append,
+        panel_commands=lambda panel: [((panel, "gear"), "шасси"), ((panel, "map"), "карта")],
+    )
+
+    def say():
+        phone["talks"] = True
+        wait_for(lambda: voice.state == "listening")
+        time.sleep(0.3)
+        phone["talks"] = False
+        wait_for(lambda: voice.state == "ready")
+
+    voice.apply()
+    try:
+        wait_for(lambda: voice.state == "ready")
+        voice.check(("demo", "gear"))
+        assert voice.check_status() == {"button": ("demo", "gear"), "state": "ready", "tries": []}
+        say()
+        wait_for(lambda: voice.tries)
+        # Heard among the commands of its panel, in whatever window; nothing
+        # is pressed, nothing answered, and the usual "heard last" stays.
+        (first,) = voice.tries
+        assert (first["text"], first["alone"], first["button"]) == (
+            "шасси",
+            "шоссе",
+            ("demo", "gear"),
+        )
+        assert pressed == [] and heard == [] and voice.last is None
+        sound = voice.sound(first["id"])
+        with wave.open(io.BytesIO(listening.as_wav(sound))) as played:
+            assert played.getframerate() == 16000 and played.readframes(10**6) == sound
+        # Only the last tries are kept, with their sound.
+        monkeypatch.setattr(listening, "TRIES", 1)
+        say()
+        wait_for(lambda: voice.tries and voice.tries[0]["id"] != first["id"])
+        assert len(voice.tries) == 1 and voice.sound(first["id"]) is None
+        # A page that asks no more ends the check: commands are commands again.
+        monkeypatch.setattr(listening, "CHECK_LIVES", 0.0)
+        say()
+        wait_for(lambda: voice.last is not None)
+        assert voice.check_status()["button"] is None and voice.tries == []
+        assert voice.last["game"] is False and voice.sound(2) is None
+    finally:
+        voice.stop()
+
+
 def test_a_model_that_did_not_come_is_said_so(tmp_path):
     def refused(model, into, progress):
         raise OSError("no network")
@@ -415,6 +474,7 @@ def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
     panel.write_text(json.dumps(data | {"format": 5, "window": "X4.exe"}), encoding="utf-8")
     state.store.load()
     hub.foreground = lambda: ForegroundInfo(1, r"C:\Games\X4.exe", "", False)
+    assert hub.panel_commands("nope") == [] and len(hub.panel_commands("demo")) == 4
     assert hub.voice_commands() == [
         (("demo", "gear"), "выпустить шасси"),
         (("demo", "gear"), "шасси"),
@@ -466,6 +526,8 @@ def test_the_engine_hears_spoken_commands():
         with wave.open(str(sorted(SPOKEN.glob(f"{name}-*.wav"))[0])) as file:
             sound = file.readframes(file.getnframes())
         assert engine.hear(sound, listened) == text
+    # Without phrases to choose of, the model says what it takes the sound for.
+    assert engine.hear(sound, None) != ""
     assert listening.engine_folder().joinpath("libvosk.dll").is_file()
 
 
