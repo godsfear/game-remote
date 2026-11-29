@@ -83,7 +83,7 @@ from game_remote.input import Combo, InputController, InputError
 from game_remote.input.controller import DEFAULT_TAP_MS
 from game_remote.input.windows import ForegroundInfo, input_blocked_by_elevation
 from game_remote.panels import Button, LoadedPanel, PanelStore
-from game_remote.voice import replies, spoken
+from game_remote.voice import replies, spoken, wanted
 
 log = logging.getLogger(__name__)
 
@@ -512,15 +512,22 @@ class RemoteHub:
             for phrase in spoken(button)
         ]
 
-    async def press_by_voice(self, panel_id: str, button_id: str) -> str | None:
+    async def press_by_voice(self, panel_id: str, button_id: str, phrase: str = "") -> str | None:
         """Presses a button that was said aloud, like a short touch of a phone:
         a button that is held goes down and up again, and a macro that runs
         is stopped. Returns why the button was not pressed, or None; "stopped"
-        when its macro was ended instead."""
+        when its macro was ended instead. ``phrase`` is what was said: a toggle
+        told to be what it is by the count of the program is "already" so,
+        and is not pressed."""
         key = (panel_id, button_id)
         if key in self.macros:
             self._stop_macro(self.macros[key], None)
             return "stopped"
+        loaded = self.store.get(panel_id)
+        button = loaded.panel.button(button_id) if loaded else None
+        if button and wanted(button, phrase) == self._is_lit(key, button.on):
+            self._remember(self.voice, loaded, button, "already")
+            return "already"
         reason = await self._press(self.voice, "down", panel_id, button_id)
         if key in self.voice.held:
             await asyncio.sleep(DEFAULT_TAP_MS / 1000)

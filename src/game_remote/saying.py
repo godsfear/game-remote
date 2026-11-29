@@ -26,6 +26,8 @@ LANGUAGES = {"ru": ("419",), "en": ("409", "809", "9")}
 REFUSED = {
     "unheard": "Команда не понята",
     "pressed_nothing": "Нажать не получилось",
+    # A toggle was told to be what it is: no key was pressed.
+    "already": "Уже сделано",
 }
 # Speak does not wait for the end; what was being said is cut off; the text
 # is the name of a sound file; the text has marks.

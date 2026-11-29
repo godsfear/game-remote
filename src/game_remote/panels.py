@@ -53,7 +53,8 @@ PANEL_FILE = "panel.json"
 #   4  a button of more than one cell: its "width" and "height"
 #   5  a button is pressed by voice: its "voice", and what the program
 #      answers, its "reply" and "reply_off"
-FORMAT = 5
+#   6  a toggle is told by voice what to be: its "voice_on" and "voice_off"
+FORMAT = 6
 # The ready-made panel a new user starts with: Star Citizen with the keys the
 # game has by default. It ships with the program as a set, in ``samples``.
 SAMPLE_ID = "star-citizen"
@@ -201,6 +202,11 @@ class Button(BaseModel):
     # What is said to press the button by voice, written as it sounds: "свет",
     # "свет;фары", "[выпустить;]шасси" (see ``voice``). Without it the label is said.
     voice: str | None = Field(default=None, max_length=MAX_VOICE)
+    # What is said to a toggle to have it on, and to have it off, written like
+    # ``voice``: "выпустить шасси", "убрать шасси". A toggle that is so already
+    # is not pressed. ``voice`` turns it to the other of what it is, as a touch does.
+    voice_on: str | None = Field(default=None, max_length=MAX_VOICE)
+    voice_off: str | None = Field(default=None, max_length=MAX_VOICE)
     # What the program answers aloud when the button is pressed by voice; of
     # several answers divided by ";" it says one. A toggle answers ``reply``
     # when it turns on and ``reply_off`` when it turns off. Without an answer
@@ -213,7 +219,7 @@ class Button(BaseModel):
     def _normalise_keys(cls, value: str | None) -> str | None:
         return None if value is None else Combo.parse(value).serialize()
 
-    @field_validator("voice")
+    @field_validator("voice", "voice_on", "voice_off")
     @classmethod
     def _a_command_that_can_be_said(cls, value: str | None) -> str | None:
         if value is not None:
@@ -233,8 +239,9 @@ class Button(BaseModel):
     def _what_only_a_toggle_has(self) -> Button:
         if self.on and self.type != "toggle":
             raise ValueError('"on" is for a button of the type "toggle"')
-        if self.reply_off is not None and self.type != "toggle":
-            raise ValueError('"reply_off" is for a button of the type "toggle"')
+        for field in ("reply_off", "voice_on", "voice_off"):
+            if getattr(self, field) is not None and self.type != "toggle":
+                raise ValueError(f'"{field}" is for a button of the type "toggle"')
         return self
 
     @model_validator(mode="after")
@@ -273,7 +280,7 @@ class Panel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Every format this program reads; FORMAT is the newest of them.
-    format: Literal[1, 2, 3, 4, 5] = 1
+    format: Literal[1, 2, 3, 4, 5, 6] = 1
     # Only in a panel that is shared as a set (see PanelSet): the language its
     # texts are in, e.g. "en". A panel in the user's own folder does not carry it.
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
@@ -331,6 +338,8 @@ class Panel(BaseModel):
     def needs_format(self) -> int:
         """The first format that holds what this panel has."""
         # A field that is there and empty is a field all the same.
+        if any((b.voice_on, b.voice_off) != (None, None) for b in self.buttons):
+            return 6
         if any((b.voice, b.reply, b.reply_off) != (None, None, None) for b in self.buttons):
             return 5
         if any(b.width > 1 or b.height > 1 for b in self.buttons):
@@ -445,6 +454,7 @@ def parse_panel(data: object) -> Panel:
             3: "signs or a tile",
             4: "a button of more than one cell",
             5: "a voice command or a reply",
+            6: "a command that turns on or off",
         }[needs]
         raise ValueError(f'a panel with {what} says "format": {needs}')
     return panel
@@ -491,10 +501,12 @@ class Translation(BaseModel):
     # that is not listed has none here: a command of another language is of no
     # use, and its label of this language is said.
     voice: dict[str, Annotated[str, Field(max_length=MAX_VOICE)]] = Field(default_factory=dict)
+    voice_on: dict[str, Annotated[str, Field(max_length=MAX_VOICE)]] = Field(default_factory=dict)
+    voice_off: dict[str, Annotated[str, Field(max_length=MAX_VOICE)]] = Field(default_factory=dict)
     reply: dict[str, Annotated[str, Field(max_length=MAX_REPLY)]] = Field(default_factory=dict)
     reply_off: dict[str, Annotated[str, Field(max_length=MAX_REPLY)]] = Field(default_factory=dict)
 
-    @field_validator("voice")
+    @field_validator("voice", "voice_on", "voice_off")
     @classmethod
     def _commands_that_can_be_said(cls, value: dict[str, str]) -> dict[str, str]:
         for command in value.values():
@@ -503,7 +515,11 @@ class Translation(BaseModel):
 
     def says(self) -> bool:
         """Whether the translation has anything of the voice."""
-        return bool(self.voice or self.reply or self.reply_off)
+        return bool(self.voice or self.reply or self.reply_off or self.turns())
+
+    def turns(self) -> bool:
+        """Whether it has a command that turns a toggle on or off."""
+        return bool(self.voice_on or self.voice_off)
 
 
 @dataclass(frozen=True)
@@ -534,6 +550,8 @@ class PanelSet:
                                 update={
                                     "label": texts.labels.get(button.id, button.label),
                                     "voice": texts.voice.get(button.id),
+                                    "voice_on": texts.voice_on.get(button.id),
+                                    "voice_off": texts.voice_off.get(button.id),
                                     "reply": texts.reply.get(button.id),
                                     "reply_off": texts.reply_off.get(button.id),
                                 }
@@ -575,17 +593,23 @@ def read_set(folder: Path) -> PanelSet:
             raise ValueError(f"{path.name}: {PANEL_FILE} is in this language already")
         if texts.screens is not None and len(texts.screens) != len(panel.screens):
             raise ValueError(f"{path.name}: the panel has {len(panel.screens)} screens")
-        named = {*texts.labels, *texts.voice, *texts.reply, *texts.reply_off}
+        of_toggles = {name: getattr(texts, name) for name in ("reply_off", "voice_on", "voice_off")}
+        named = {*texts.labels, *texts.voice, *texts.reply}.union(*of_toggles.values())
         unknown = sorted(named - {button.id for button in panel.buttons})
         if unknown:
             raise ValueError(f"{path.name}: the panel has no button {unknown[0]!r}")
         toggles = {button.id for button in panel.buttons if button.type == "toggle"}
-        if set(texts.reply_off) - toggles:
-            raise ValueError(f'{path.name}: "reply_off" is for a button of the type "toggle"')
+        for name, of in of_toggles.items():
+            if set(of) - toggles:
+                raise ValueError(f'{path.name}: "{name}" is for a button of the type "toggle"')
         # The program before the voice stumbles over a translation that has it,
         # so the set has to say what it is, as a panel does.
         if texts.says() and panel.format < 5:
             raise ValueError(f'{path.name}: a set with voice commands says "format": 5')
+        if texts.turns() and panel.format < 6:
+            raise ValueError(
+                f'{path.name}: a set with commands that turn on or off says "format": 6'
+            )
         translations[match[1]] = texts
     return PanelSet(folder, panel, translations)
 

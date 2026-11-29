@@ -8,9 +8,11 @@ from game_remote.voice import (
     advice,
     grammar,
     heard,
+    nearest,
     phrases,
     replies,
     spoken,
+    wanted,
 )
 
 
@@ -98,7 +100,7 @@ def test_the_answers_of_a_button():
 
 def panel(*buttons: dict) -> Panel:
     return Panel.model_validate(
-        {"name": "x", "format": 5, "buttons": [{"keys": "KeyA", **b} for b in buttons]}
+        {"name": "x", "format": 6, "buttons": [{"keys": "KeyA", **b} for b in buttons]}
     )
 
 
@@ -128,6 +130,26 @@ def test_a_label_is_said_as_it_stands():
         ["щиты перед"],
         ["свет", "фары"],
     ]
+
+
+def test_a_toggle_is_told_what_to_be():
+    lights, both = panel(
+        {"id": "a", "label": "Свет", "type": "toggle"}
+        | {"voice_on": "включить свет;свет", "voice_off": "выключить свет"},
+        {"id": "b", "label": "x", "type": "toggle"}
+        | {"voice": "щит", "voice_on": "щит", "voice_off": "щит;щит долой"},
+    ).buttons
+    # The label switches still, and a phrase is listened for once.
+    assert spoken(lights) == ["свет", "включить свет", "выключить свет"]
+    assert [wanted(lights, phrase) for phrase in spoken(lights)] == [True, True, False]
+    assert wanted(lights, "фары") is None and wanted(both, "щит") is True
+    # Of two commands that differ by a syllable the one that was said is taken.
+    assert nearest("выключить свет", spoken(lights)) == "выключить свет"
+    assert nearest("включить свет", spoken(lights)) == "включить свет"
+    # They are warned of like any command, and of a phrase that stands in both.
+    numbered = {"id": "a", "label": "Свет", "type": "toggle", "voice_off": "свет 2"}
+    assert advice(panel(numbered)) == {"a": [["digits"]]}
+    assert advice(panel(both.model_dump(exclude={"keys"}))) == {"b": [["both"]]}
 
 
 def test_a_panel_of_many_phrases_is_not_compared_without_end():

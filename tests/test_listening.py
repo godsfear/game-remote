@@ -66,7 +66,7 @@ def listener(engine, commands, key, pressed, states, said, microphone=sounding, 
         microphone,
         lambda: key["down"],
         lambda: commands,
-        lambda button: pressed.append(button),
+        more.pop("press", lambda button, phrase: pressed.append(button)),
         lambda state, detail: states.append(state),
         lambda what, sound: said.append(what),
         **more,
@@ -103,6 +103,23 @@ def test_a_command_said_while_the_key_is_held_presses_its_button():
     # The engine listened for the commands it knows, and for common words.
     assert engine.listened[:2] == ["шасси", "карта"] and "включить витол" not in engine.listened
     assert "давай" in engine.listened
+
+
+def test_the_button_is_pressed_for_the_phrase_that_was_said():
+    commands = [(("x4", "light"), phrase) for phrase in ("свет", "включить свет", "выключить свет")]
+    key, pressed, states, said = {"down": False}, [], [], []
+    press = lambda button, phrase: pressed.append((button, phrase))  # noqa: E731
+    thread = listener(
+        FakeEngine("выключить свет"), commands, key, pressed, states, said, press=press
+    )
+    thread.start()
+    try:
+        say(key, states)
+        wait_for(lambda: said)
+    finally:
+        thread.stop()
+        thread.join(2)
+    assert pressed == [(("x4", "light"), "выключить свет")]
 
 
 @pytest.mark.parametrize("text", ["", "давай сейчас", "шасси карта", "включить"])
@@ -257,7 +274,7 @@ def test_a_command_is_checked_without_pressing_anything(tmp_path, monkeypatch):
         tmp_path,
         lambda: user,
         lambda: [],  # no game is active
-        pressed.append,
+        lambda button, phrase: pressed.append(button),
         engine=lambda folder: FakeEngine("шасси"),
         microphone=lambda name, take: sounding(take),
         key=lambda name: False,
@@ -497,25 +514,28 @@ def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
             "label": "Gear",
             "keys": "KeyN",
             "type": "toggle",
-            "voice": "[выпустить;]шасси",
+            "voice": "шасси",
+            "voice_on": "выпустить шасси",
+            "voice_off": "убрать шасси",
             "reply": "Шасси выпущены",
             "reply_off": "Шасси убраны;Убрала",
         },
         {"id": "map", "label": "Карта", "keys": "KeyM"},
         {"id": "ping", "label": "Пинг", "keys": "KeyP", "type": "hold"},
     ]
-    panel.write_text(json.dumps(data | {"format": 5}), encoding="utf-8")
+    panel.write_text(json.dumps(data | {"format": 6}), encoding="utf-8")
     state.store.load()
     hub = state.hub
     # No window, no voice.
     assert hub.voice_commands() == []
-    panel.write_text(json.dumps(data | {"format": 5, "window": "X4.exe"}), encoding="utf-8")
+    panel.write_text(json.dumps(data | {"format": 6, "window": "X4.exe"}), encoding="utf-8")
     state.store.load()
     hub.foreground = lambda: ForegroundInfo(1, r"C:\Games\X4.exe", "", False)
-    assert hub.panel_commands("nope") == [] and len(hub.panel_commands("demo")) == 4
+    assert hub.panel_commands("nope") == [] and len(hub.panel_commands("demo")) == 5
     assert hub.voice_commands() == [
-        (("demo", "gear"), "выпустить шасси"),
         (("demo", "gear"), "шасси"),
+        (("demo", "gear"), "выпустить шасси"),
+        (("demo", "gear"), "убрать шасси"),
         (("demo", "map"), "карта"),
         (("demo", "ping"), "пинг"),
     ]
@@ -528,7 +548,14 @@ def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
         assert hub.voice_reply("demo", "gear") == "Шасси выпущены"
         assert await hub.press_by_voice("demo", "gear") is None
         assert hub.voice_reply("demo", "gear") in ("Шасси убраны", "Убрала")
-        assert await hub.press_by_voice("demo", "gear") is None
+        assert await hub.press_by_voice("demo", "gear", "шасси") is None
+        # A toggle told to be what it is, is not pressed; told to be the
+        # other, it is.
+        assert await hub.press_by_voice("demo", "gear", "выпустить шасси") == "already"
+        assert await hub.press_by_voice("demo", "gear", "убрать шасси") is None
+        assert await hub.press_by_voice("demo", "gear", "убрать шасси") == "already"
+        assert await hub.press_by_voice("demo", "gear", "выпустить шасси") is None
+        assert hub.voice_reply("demo", "gear") == "Шасси выпущены"
         assert await hub.press_by_voice("demo", "ping") is None
         assert hub.voice_reply("demo", "gone") == ""
         await asyncio.sleep(0.05)
@@ -545,6 +572,10 @@ def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
         ("Карта", True, True),
         ("Gear", True, True),
         ("Gear", True, True),
+        ("Gear", True, True),
+        ("Gear", True, False),  # it was so already
+        ("Gear", True, True),
+        ("Gear", True, False),
         ("Gear", True, True),
         ("Пинг", True, True),
         ("Карта", True, False),

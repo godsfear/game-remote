@@ -89,8 +89,9 @@ def needs(panel: Panel) -> str | None:
     # whatever the set holds: format 2, the one with macros, came with 0.8.0,
     # format 3, the one with signs and a tile, with 0.11.0, format 4, the one
     # with buttons of more than one cell, with 0.12.0, format 5, the one with
-    # voice commands, with 0.13.0. Toggle buttons came with 0.6.0.
-    formats = {2: "0.8.0", 3: "0.11.0", 4: "0.12.0", 5: "0.13.0"}
+    # voice commands, with 0.13.0, format 6, the one with commands that tell
+    # a toggle what to be, with 0.14.0. Toggle buttons came with 0.6.0.
+    formats = {2: "0.8.0", 3: "0.11.0", 4: "0.12.0", 5: "0.13.0", 6: "0.14.0"}
     version = formats.get(max(panel.format, panel.needs_format()))
     toggles = any(button.type == "toggle" for button in panel.buttons)
     return version or ("0.6.0" if toggles else None)

@@ -37,6 +37,7 @@ const el = Object.fromEntries([
   'sign-dialog', 'sign-search', 'sign-groups', 'sign-none', 'sign-cancel', 'color-hint',
   'button-size', 'voice-command', 'voice-error', 'voice-advice', 'voice-reply',
   'voice-reply-label', 'voice-reply-off', 'voice-reply-off-field', 'voice-window-hint',
+  'voice-turn-fields', 'voice-turn-on', 'voice-turn-off',
   'voice-on', 'voice-body', 'voice-state', 'voice-model', 'voice-model-text', 'voice-fetch',
   'voice-key', 'voice-microphone', 'voice-answer', 'voice-speaker', 'voice-last',
   'voice-check-start', 'voice-check-off', 'voice-check-box', 'voice-check-how',
@@ -229,6 +230,9 @@ function forFile(panel) {
       height: button.height || 1,
       // A command that is written wrong is kept back until it is right.
       voice: saidRight(button.voice || '') ? button.voice.trim() : null,
+      // What a toggle is told to be: only a toggle has these two.
+      voice_on: button.type === 'toggle' && saidRight(button.voice_on || '') ? button.voice_on.trim() : null,
+      voice_off: button.type === 'toggle' && saidRight(button.voice_off || '') ? button.voice_off.trim() : null,
       reply: (button.reply || '').trim() || null,
       reply_off: (button.type === 'toggle' && (button.reply_off || '').trim()) || null,
     })),
@@ -719,18 +723,26 @@ function fillButtonForm() {
 }
 
 // The voice of a button: the command that presses it and what the program
-// answers. An empty field shows what is said without it: the label.
+// answers. An empty field shows what is said without it: the label. A toggle
+// has two commands more, which tell it what to be.
+const VOICE_FIELDS = [
+  ['voice-command', 'voice'], ['voice-turn-on', 'voice_on'], ['voice-turn-off', 'voice_off'],
+  ['voice-reply', 'reply'], ['voice-reply-off', 'reply_off'],
+];
+
 function fillVoice(button) {
   const toggle = button.type === 'toggle';
-  const fields = [['voice-command', 'voice'], ['voice-reply', 'reply'], ['voice-reply-off', 'reply_off']];
-  for (const [id, field] of fields) {
+  for (const [id, field] of VOICE_FIELDS) {
     if (document.activeElement !== el[id]) el[id].value = button[field] || '';
-    el[id].placeholder = id === 'voice-command' ? button.label.toLowerCase() : button.label;
+    if (id === 'voice-command') el[id].placeholder = button.label.toLowerCase();
+    else if (field.startsWith('reply')) el[id].placeholder = button.label;
   }
+  el['voice-turn-fields'].hidden = !toggle;
   el['voice-reply-label'].textContent = t(toggle ? 'editor.voiceReplyOn' : 'editor.voiceReply');
   el['voice-reply-off-field'].hidden = !toggle;
   el['voice-window-hint'].hidden = Boolean(currentPanel().window);
-  const trouble = (button.voice || '').trim() ? voiceTrouble(button.voice) : '';
+  const commands = [button.voice, toggle && button.voice_on, toggle && button.voice_off];
+  const trouble = commands.map((text) => ((text || '').trim() ? voiceTrouble(text) : '')).find(Boolean) || '';
   el['voice-error'].hidden = !trouble;
   el['voice-error'].textContent = t(trouble === 'many' ? 'editor.voiceMany' : 'editor.voiceBrackets');
   fillVoiceAdvice();
@@ -1587,7 +1599,7 @@ for (const choice of el['button-type'].children) {
   });
 }
 el['add-step'].addEventListener('click', addStep);
-for (const [id, field] of [['voice-command', 'voice'], ['voice-reply', 'reply'], ['voice-reply-off', 'reply_off']]) {
+for (const [id, field] of VOICE_FIELDS) {
   el[id].addEventListener('input', () => {
     const button = selectedButton();
     button[field] = el[id].value;

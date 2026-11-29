@@ -37,7 +37,7 @@ from pathlib import Path
 
 from game_remote import __version__
 from game_remote.saying import REFUSED, Speaker, sound_devices
-from game_remote.voice import grammar, heard
+from game_remote.voice import grammar, heard, nearest
 
 log = logging.getLogger(__name__)
 
@@ -278,8 +278,9 @@ class Listener(threading.Thread):
     ``engine`` makes the engine (it takes a moment, so the thread does it);
     ``microphone`` opens the microphone with a function to give the sound to;
     ``commands`` gives what can be said now, each a button and a phrase;
-    ``press`` presses a button and returns why it could not, or None, or
-    "stopped" when the command ended a macro that ran;
+    ``press`` presses a button, for the phrase of its that was said, and
+    returns why it did not, or None, or "stopped" when the command ended a
+    macro that ran;
     ``state`` is told what the listener does, ``said`` what it heard, with
     the sound it heard it in;
     ``devices`` gives the microphones that are there: when they change, the
@@ -291,7 +292,7 @@ class Listener(threading.Thread):
         microphone: Callable[[Callable[[bytes], None]], contextlib.AbstractContextManager],
         talking: Callable[[], bool],
         commands: Callable[[], list[tuple[object, str]]],
-        press: Callable[[object], str | None],
+        press: Callable[[object, str], str | None],
         state: Callable[[str, str], None],
         said: Callable[[dict, bytes], None],
         devices: Callable[[], object] = lambda: None,
@@ -377,8 +378,12 @@ class Listener(threading.Thread):
             listened = grammar([phrase for _, phrase in commands], engine.knows)
             text = engine.hear(sound, listened) if commands else ""
             known = set(listened)
-            button = heard(text, [(key, phrase) for key, phrase in commands if phrase in known])
-            reason = self._press(button) if button is not None else None
+            usable = [(key, phrase) for key, phrase in commands if phrase in known]
+            button = heard(text, usable)
+            reason = None
+            if button is not None:
+                mine = [phrase for key, phrase in usable if key == button]
+                reason = self._press(button, nearest(text, mine))
         except Exception:
             log.exception("A command could not be heard")
             return
@@ -414,7 +419,7 @@ class Voice:
         folder: Path,
         settings: Callable[[], object],
         commands: Callable[[], list[tuple[object, str]]],
-        press: Callable[[object], str | None],
+        press: Callable[[object, str], str | None],
         model: Model = RUSSIAN,
         fetch: Callable[[Model, Path, Callable[[int], None]], None] = fetch_model,
         engine: Callable[[Path], Engine] = Engine,
@@ -574,8 +579,8 @@ class Voice:
             return self._panel_commands(self._checked_now[0])
         return self._commands()
 
-    def _press_now(self, button: object) -> str | None:
-        return None if self._checked_now else self._press(button)
+    def _press_now(self, button: object, phrase: str) -> str | None:
+        return None if self._checked_now else self._press(button, phrase)
 
     def _tried(self, said: dict, sound: bytes) -> None:
         try:

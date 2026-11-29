@@ -1296,7 +1296,7 @@ async function main() {
   ok('the command and the answers of a button are saved as they are written', await until(() => (
     voiced().voice === '[открыть;]карта' && voiced().reply === 'Карта открыта;Открываю карту'
   )));
-  ok('and the file says the format that has the voice', fileOfGame().format === 5);
+  ok('and the file says the format that has the voice', fileOfGame().format === 6);
   ok('a command that is written right has nothing said against it',
     await desk.locator('#voice-error').isHidden() && (await desk.locator('#voice-advice li').count()) === 0);
   await desk.fill('#voice-command', '[открыть карта');
@@ -1324,9 +1324,25 @@ async function main() {
     && (await desk.locator('#voice-reply-label').textContent()) === 'Ответ при включении');
   await desk.fill('#voice-reply-off', 'Карта закрыта');
   ok('which is saved with it', await until(() => voiced().reply_off === 'Карта закрыта'));
+  ok('and two commands that tell it what to be', await desk.locator('#voice-turn-fields').isVisible());
+  await desk.fill('#voice-turn-on', 'открыть карту');
+  await desk.fill('#voice-turn-off', 'открыть карту;закрыть карту');
+  ok('which are saved with it too', await until(() => (
+    voiced().voice_on === 'открыть карту' && voiced().voice_off === 'открыть карту;закрыть карту'
+  )));
+  ok('the editor warns of a phrase that stands in both', await until(async () => (
+    (await desk.locator('#voice-advice').textContent()).includes('в обеих командах')
+  )));
+  await desk.fill('#voice-turn-off', '[закрыть карту');
+  ok('one that is written wrong is kept back, and the editor says what is wrong', await until(async () => (
+    !('voice_off' in voiced()) && await desk.locator('#voice-error').isVisible()
+  )));
+  await desk.fill('#voice-turn-off', 'закрыть карту');
+  ok('and saved when it is right', await until(() => voiced().voice_off === 'закрыть карту'));
   await desk.locator('#button-type [data-type="tap"]').click();
   ok('a button that is a toggle no more keeps one answer in the file', await until(() => (
     !('reply_off' in voiced()) && voiced().reply === 'Карта открыта;Открываю карту'
+    && !('voice_on' in voiced()) && !('voice_off' in voiced())
   )));
   // ---- a command is checked by voice ------------------------------------------
   ok('a command cannot be checked while the program does not listen',

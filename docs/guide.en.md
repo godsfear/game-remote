@@ -119,7 +119,9 @@ The program listens only while the "talk" key is held, or the "Hold and speak" b
 The settings of a button have a block "Voice". An empty command is the label of the button. Write a command of your own the way it sounds.
 
 - Several ways to say it are divided by ";": `свет;фары` — either word presses the button.
-- A part in square brackets may be left unsaid: `[выпустить;убрать;]шасси` stands for "шасси", "выпустить шасси" and "убрать шасси".
+- A part in square brackets may be left unsaid: `[быстрое;]сканирование` stands for "сканирование" and "быстрое сканирование".
+
+A toggle has three commands. The usual one switches it, as a touch does: "шасси" lowers the gear that is up and raises the gear that is down. The other two, "Command 'turn on'" and "Command 'turn off'", work one way only: "выпустить шасси" and "убрать шасси". When the gear is down already, the program answers "выпустить шасси" with "Уже сделано" ("done already") and presses nothing. Both may be left empty. The program does not see the game and counts its own presses: when the light of the button differs from the game, set it right first with a long touch on the phone.
 
 While you write a command, the editor warns under the field of what makes it hard to hear: a number written in figures, letters of two alphabets in one phrase, a command of one or two letters, a command that is a common word of talk, the same command or one much like it at another button. When the model is there, it also names a word the engine does not know: such a command is never heard and has to be replaced.
 
@@ -156,7 +158,7 @@ When a command pressed nothing, the program says so in Russian: that the command
 - A microphone or a headset that is turned on after the program started is found by the program itself.
 - With the engine of the voice `GameRemote.exe` weighs about 41 MB.
 
-The ready-made Star Citizen panel has Russian commands and answers in both languages. They are in the Russian labels of the set, so they come when the panel is installed in Russian; in the English panel only the answers are written, for the day the program hears English. To use them, turn the voice on and bind the panel to the window of the game. A panel installed by an earlier version is not changed: take the fresh set from the page [Sets](https://github.com/godsfear/game-remote/releases/tag/panel-sets) and import it in place of the old one, or write the commands yourself.
+The ready-made Star Citizen panel has Russian commands and answers in both languages. They are in the Russian labels of the set, so they come when the panel is installed in Russian; in the English panel only the answers are written, for the day the program hears English. The landing gear and the lights have one-way commands too: "выпустить шасси" and "убрать шасси", "включить свет" and "выключить свет". To use them, turn the voice on and bind the panel to the window of the game. A panel installed by an earlier version is not changed: take the fresh set from the page [Sets](https://github.com/godsfear/game-remote/releases/tag/panel-sets) and import it in place of the old one, or write the commands yourself.
 
 ## The panel file
 
@@ -250,7 +252,7 @@ A translation is added to the zip by hand. Unpack the set: `panel.json` names th
 | `name` | The name of the game. Optional |
 | `screens` | The names of all screens, in the same order as in `panel.json`. Optional |
 | `labels` | The labels of the buttons by their `id`. A button that is not here keeps its label of `panel.json` |
-| `voice`, `reply`, `reply_off` | The voice commands and the answers of the buttons in this language, by their `id`: `"voice": { "landing-gear": "шасси" }`. A command and an answer are said in their own language, so they are not taken from `panel.json`: a button that is not here is pressed by its label in this language, and answers with it. Only a toggle has `reply_off`. A set with these fields has to be of format 5 |
+| `voice`, `voice_on`, `voice_off`, `reply`, `reply_off` | The voice commands and the answers of the buttons in this language, by their `id`: `"voice": { "landing-gear": "шасси" }`. `voice_on` and `voice_off` are the one-way commands of a toggle: to turn it on, and off. A command and an answer are said in their own language, so they are not taken from `panel.json`: a button that is not here is pressed by its label in this language, and answers with it. Only a toggle has `voice_on`, `voice_off` and `reply_off`. A set with these fields has to be of format 5, and one with `voice_on` or `voice_off` of format 6 |
 
 A translation does not name keys or pictures: they are the same for all languages.
 

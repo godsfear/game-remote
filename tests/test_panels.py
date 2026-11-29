@@ -26,7 +26,7 @@ from game_remote.panels import (
     unpack_set,
 )
 from game_remote.state import build_state
-from game_remote.voice import advice, spoken
+from game_remote.voice import advice, spoken, wanted
 from game_remote.web import sample_dir
 
 
@@ -164,11 +164,14 @@ def test_packaged_panels_are_valid_in_both_languages(russian):
 def test_the_sample_is_pressed_by_voice_in_russian_and_answers_in_both_languages():
     packed = read_set(sample_dir(SAMPLE_ID))
     russian, english = packed.in_language("ru"), packed.in_language("en")
-    assert (russian.format, english.format) == (5, 5)
+    assert (russian.format, english.format) == (6, 6)
     # Every button has a Russian command of its own, and none is like another's.
     assert all(button.voice for button in russian.buttons) and advice(russian) == {}
     said = {button.id: spoken(button) for button in russian.buttons}
-    assert said["landing-gear"] == ["выпустить шасси", "убрать шасси", "шасси"]
+    # "шасси" switches the gear; the other two tell it what to be.
+    assert said["landing-gear"] == ["шасси", "выпустить шасси", "убрать шасси"]
+    gear = russian.button("landing-gear")
+    assert [wanted(gear, phrase) for phrase in said["landing-gear"]] == [None, True, False]
     assert said["flight-ready"] == ["готовность к полёту", "готовность"]
     # The engine hears Russian only, for now: the English buttons keep their
     # labels for a command, and have answers for the day it hears English.
@@ -288,10 +291,17 @@ def test_keys_are_normalised_modifiers_first():
         {"name": "x", "buttons": [{"id": "a", "keys": "KeyA", "color": "red"}]},
         {"name": "x", "buttons": [], "columns": 0},
         {"name": "x", "buttons": [], "macro": "anything"},
-        {"name": "x", "buttons": [], "format": 6},
+        {"name": "x", "buttons": [], "format": 7},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "[шасси"}]},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "↔"}]},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "reply_off": "Нет"}]},
+        {"name": "x", "format": 6, "buttons": [{"id": "a", "keys": "KeyA", "voice_on": "свет"}]},
+        {"name": "x", "format": 6, "buttons": [{"id": "a", "keys": "KeyA", "voice_off": "тьма"}]},
+        {
+            "name": "x",
+            "format": 6,
+            "buttons": [{"id": "a", "keys": "KeyA", "type": "toggle", "voice_on": "[свет"}],
+        },
         {"name": "x", "format": 4, "buttons": [{"id": "a", "keys": "KeyA", "width": 0}]},
         {"name": "x", "format": 4, "buttons": [{"id": "a", "keys": "KeyA", "height": 5}]},
         # A sign: of the library or a picture with a clear background, and nothing else.
@@ -630,7 +640,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     After that write the new picture of the files here. (Toggles came in 0.6.0 without it, and 0.5.0
     answers them with "buttons.0.type: Input should be".)"""
     image = r"pattern=^[A-Za-z0-9_-][A-Za-z0-9_. -]{0,80}\.(png|jpg|jpeg|webp)$"
-    assert FORMAT == 5
+    assert FORMAT == 6
     # The signs that ship with the program are a part of the format: a set
     # names them, and the program before a new sign does not have it.
     signs = "\n".join(sorted(sign_names()))
@@ -651,6 +661,8 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "Button.steps": "maxItems=20",
         "Button.type": "enum=['tap', 'hold', 'toggle', 'macro']",
         "Button.voice": "maxLength=120",
+        "Button.voice_off": "maxLength=120",
+        "Button.voice_on": "maxLength=120",
         "Button.width": "maximum=4 minimum=1",
         "Step": "",
         "Step.hold": "maximum=5000 minimum=1",
@@ -660,7 +672,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "buttons": "maxItems=200",
         "columns": "maximum=8 minimum=1",
         "cover": image,
-        "format": "enum=[1, 2, 3, 4, 5]",
+        "format": "enum=[1, 2, 3, 4, 5, 6]",
         "language": "pattern=^[a-z]{2}$",
         "name": "maxLength=60 minLength=1",
         "screens": "maxItems=8 maxLength=24 minLength=1",
@@ -678,6 +690,8 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "reply_off": "maxLength=200",
         "screens": "maxLength=24 minLength=1",
         "voice": "maxLength=120",
+        "voice_off": "maxLength=120",
+        "voice_on": "maxLength=120",
     }
 
 
@@ -818,6 +832,29 @@ def test_a_button_has_a_voice_command_and_answers(tmp_path):
             with pytest.raises(ValueError, match='voice command or a reply says "format": 5'):
                 read_set(write_set(tmp_path / "old", spoken | silent))
         assert read_set(write_set(tmp_path / "new", spoken | {"format": 5}))
+
+
+def test_a_toggle_has_commands_that_turn_it_on_and_off(tmp_path):
+    turned = VOICED["buttons"][0] | {"voice_on": "lower gear", "voice_off": "raise gear"}
+    told = VOICED | {"buttons": [turned, *VOICED["buttons"][1:]]}
+    panel = Panel.model_validate(told)
+    assert panel.needs_format() == 6
+    assert json.loads(panel_text(panel)) == {"format": FORMAT} | told
+    # The program before them reads format 5: a file with them says its own.
+    for silent in ({}, {"format": 5}):
+        with pytest.raises(ValueError, match='turns on or off says "format": 6'):
+            read_set(write_set(tmp_path / "old", told | silent))
+
+    # A translation has them in its language, for toggles only.
+    english = told | {"format": 6, "language": "en"}
+    russian = {"voice_on": {"gear": "выпустить шасси"}, "voice_off": {"gear": "убрать шасси"}}
+    gear = read_set(write_set(tmp_path / "set", english, ru=russian)).in_language("ru").buttons[0]
+    assert (gear.voice, gear.voice_on, gear.voice_off) == (None, "выпустить шасси", "убрать шасси")
+    with pytest.raises(ValueError, match='panel.ru.json: "voice_on" is for a button of the type'):
+        read_set(write_set(tmp_path / "wrong", english, ru={"voice_on": {"map": "карта"}}))
+    older = VOICED | {"format": 5, "language": "en"}
+    with pytest.raises(ValueError, match='panel.ru.json: .*turn on or off says "format": 6'):
+        read_set(write_set(tmp_path / "silent", older, ru=russian))
 
 
 def test_a_set_has_its_voice_in_every_language(tmp_path):

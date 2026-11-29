@@ -97,12 +97,33 @@ def replies(text: str) -> list[str]:
 
 
 def spoken(button) -> list[str]:
-    """The phrases that press a button: of its command, or else its label. A
-    label is said as it stands: its ";" and "[" are not the marks of a command."""
+    """The phrases that press a button: of its command, or else its label, and
+    of the commands that turn a toggle on and off. A label is said as it
+    stands: its ";" and "[" are not the marks of a command."""
     if button.voice:
-        return phrases(button.voice)
-    label = words(button.label)
-    return [label] if label else []  # a label of signs only has nothing to say
+        found = phrases(button.voice)
+    else:
+        label = words(button.label)
+        found = [label] if label else []  # a label of signs only has nothing to say
+    for command in (button.voice_on, button.voice_off):
+        if command:
+            found += phrases(command)
+    return list(dict.fromkeys(found))
+
+
+def wanted(button, phrase: str) -> bool | None:
+    """What a phrase asks of a toggle: to be on, to be off, or (None) to be
+    the other of what it is. A phrase of both commands turns it on."""
+    for want, command in ((True, button.voice_on), (False, button.voice_off)):
+        if command and phrase in phrases(command):
+            return want
+    return None
+
+
+def nearest(text: str, phrases: list[str]) -> str:
+    """Of the phrases of one button, the one that was said."""
+    said = plain(text)
+    return max(phrases, key=lambda one: difflib.SequenceMatcher(None, said, plain(one)).ratio())
 
 
 # The common words are kept without "ё", as they are compared; the engine
@@ -152,6 +173,7 @@ def advice(panel, knows: Callable[[str], bool] | None = None) -> dict[str, list[
                  only when ``knows`` is given, which asks the engine
         same     another button has this very phrase
         alike    another button has a phrase much like this one
+        both     a phrase turns the toggle on and off: it turns it on
     """
     said = {button.id: spoken(button) for button in panel.buttons}
     found: dict[str, list[list[str]]] = {}
@@ -170,6 +192,8 @@ def advice(panel, knows: Callable[[str], bool] | None = None) -> dict[str, list[
             strange = [word for phrase in mine for word in phrase.split() if not knows(word)]
             if strange:
                 notes.append(["unknown", strange[0]])
+        if button.voice_off and any(wanted(button, one) for one in phrases(button.voice_off)):
+            notes.append(["both"])
         if notes:
             found[button.id] = notes
     for button, other, what in _the_same_and_alike(panel.buttons, said):

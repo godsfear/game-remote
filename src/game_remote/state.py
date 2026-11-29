@@ -141,7 +141,7 @@ def build_state(
         settings.data_dir / "voice",
         lambda: state.user,
         lambda: _in_loop(state, _call(hub.voice_commands), []),
-        lambda button: _in_loop(state, hub.press_by_voice(*button), "input_error"),
+        lambda button, phrase: _in_loop(state, hub.press_by_voice(*button, phrase), "input_error"),
         # Test mode stays on the PC: the model is not fetched.
         fetch=_no_model if fake_input else fetch_model,
         # A key the program holds down itself, for a button, is not the user talking.

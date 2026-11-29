@@ -113,6 +113,12 @@ def test_the_page_says_which_version_a_set_with_signs_needs(tmp_path):
     assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "voice",)) == 0
     listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
     assert listed.splitlines()[-1].endswith("needs Game Remote 0.13.0 or newer")
+    # And the commands that tell a toggle what to be after that.
+    told = [{"id": "gear", "keys": "KeyN", "type": "toggle", "voice_on": "lower gear"}]
+    write_set(tmp_path / "told", panel={**ELITE, "format": 6, "buttons": told})
+    assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "told",)) == 0
+    listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
+    assert listed.splitlines()[-1].endswith("needs Game Remote 0.14.0 or newer")
 
 
 @pytest.mark.parametrize(
