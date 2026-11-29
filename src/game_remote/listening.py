@@ -140,13 +140,24 @@ def _library():
     return module.ffi, library
 
 
+def _sounddevice():
+    """The library that reads the microphone, with the PortAudio the program
+    carries: the one built without ASIO. A PC where someone asked sounddevice
+    for the other one, with ``SD_ENABLE_ASIO``, would look for a file the
+    program does not have."""
+    os.environ.pop("SD_ENABLE_ASIO", None)
+    import sounddevice
+
+    return sounddevice
+
+
 def engine_ready() -> bool:
     """Whether this copy of the program can hear at all: the libraries of the
     engine and of the sound are there, and Windows loads them. No microphone
     is opened for that."""
     try:
         _library()
-        import sounddevice  # noqa: F401
+        _sounddevice()
     except Exception:
         log.info("The engine of the voice is not here", exc_info=True)
         return False
@@ -230,7 +241,7 @@ def microphones() -> list[str]:
 def open_microphone(name: str | None, take: Callable[[bytes], None]) -> Iterator[None]:
     """Hears the microphone called ``name``, or else the one Windows uses by
     default, and gives ``take`` what it hears, block by block."""
-    import sounddevice
+    sounddevice = _sounddevice()
 
     # The library reads the list of devices once. Read anew, it has the
     # microphone that was turned on since, and the one Windows uses now.

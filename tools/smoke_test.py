@@ -189,6 +189,27 @@ def check(program: Program, say=print) -> None:
         assert sign.startswith("<svg"), f"{name} is not a sign"
     say(f"started, version {status['version']}, the ready-made panel is there with its pictures")
 
+    # The exe has no licence files of the programs it is made of: the page
+    # with them was written into it when it was built.
+    licences = program.get_text(program.editor + "/licences.txt")
+    made_of = [
+        "Game Remote " + status["version"],
+        "MIT License",
+        "fastapi",
+        "Python 3",
+        "Apache License",
+    ]
+    if sys.platform == "win32":
+        made_of += [
+            "pystray",
+            "GNU LESSER GENERAL PUBLIC LICENSE",
+            "Vosk",
+            "PortAudio",
+            "sounddevice",
+        ]
+    missing = [part for part in made_of if part not in licences]
+    assert not missing, f"the page of licences has no {missing}"
+
     for path in ("/", "/app.js", "/style.css", "/shared/i18n.js"):
         assert program.get_text(program.editor + path), f"editor{path} is empty"
         assert program.get_text(program.remote + path), f"remote{path} is empty"

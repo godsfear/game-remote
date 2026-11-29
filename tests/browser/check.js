@@ -1537,6 +1537,9 @@ async function main() {
   // Test mode asks nothing outside the PC, so the answer of the PC is changed on its way.
   ok('no notice while no newer version is known', await desk.locator('#update').isHidden());
   const settingsFile = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8'));
+  ok('the footer has a link to the licences of what the program is made of',
+    (await desk.locator('footer a[href="/licences.txt"]').textContent()) === 'Лицензии'
+    && (await (await fetch(`${editor}/licences.txt`)).text()).includes('MIT License'));
   ok('the check for a new version is on by default', await desk.locator('#check-updates').isChecked());
   await desk.route('**/api/status', async (route) => {
     const response = await route.fetch();

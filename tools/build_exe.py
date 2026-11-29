@@ -45,6 +45,17 @@ def voice_engine() -> list[str]:
     return [*libraries, f"--add-data={folder / 'vosk_cffi.py'}:vosk"]
 
 
+def licences() -> str:
+    """The page "Licences" goes in as a file: the exe has the programs it is
+    made of and not what they were installed with, their licences among it."""
+    from game_remote.licences import NAME, collect
+
+    WORK.mkdir(exist_ok=True)
+    page = WORK / NAME
+    page.write_text(collect(), encoding="utf-8")
+    return f"--add-data={page}:game_remote"
+
+
 def main() -> None:
     args = [
         str(ROOT / "tools" / "exe_entry.py"),
@@ -59,6 +70,7 @@ def main() -> None:
         f"--specpath={WORK}",
         f"--add-data={ROOT / 'src' / 'game_remote' / 'web'}:game_remote/web",
         f"--add-data={ROOT / 'src' / 'game_remote' / 'samples'}:game_remote/samples",
+        licences(),
         # Uvicorn picks its event loop, HTTP and WebSocket code by name at run time.
         "--collect-submodules=uvicorn",
         "--collect-submodules=websockets",
@@ -66,10 +78,24 @@ def main() -> None:
     if sys.platform == "win32":
         args.append("--hidden-import=pystray._win32")
         args += voice_engine()
+        # Of the PortAudio libraries the one the program loads: see the hook.
+        args.append(f"--additional-hooks-dir={ROOT / 'tools' / 'hooks'}")
         icon = write_icon()
         if icon:
             args.append(f"--icon={icon}")
     PyInstaller.__main__.run(args)
+    if sys.platform == "win32":
+        one_portaudio(ROOT / "dist" / "GameRemote.exe")
+
+
+def one_portaudio(exe: Path) -> None:
+    """Fails the build when the exe has another PortAudio library than the
+    one the program loads: the page "Licences" says it has that one alone."""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    found = sorted(name for name in CArchiveReader(str(exe)).toc if "libportaudio" in name)
+    if len(found) != 1 or "asio" in found[0]:
+        raise SystemExit(f"the exe should have one PortAudio library, and has {found}")
 
 
 if __name__ == "__main__":

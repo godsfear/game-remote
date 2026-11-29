@@ -158,7 +158,7 @@ When a command pressed nothing, the program says so in Russian: that the command
 - A "hold" button is pressed briefly by voice, like a quick touch. A command said again stops a macro that runs.
 - The answer of a toggle rests on the count of the program itself: it does not see the game. When the light and the game went apart, set the light right with a long touch on the phone, as before.
 - A microphone or a headset that is turned on after the program started is found by the program itself.
-- With the engine of the voice `GameRemote.exe` weighs about 41 MB.
+- With the engine of the voice `GameRemote.exe` weighs about 40 MB.
 
 The ready-made Star Citizen panel has Russian commands and answers in both languages. They are in the Russian labels of the set, so they come when the panel is installed in Russian; in the English panel only the answers are written, for the day the program hears English. The landing gear and the lights have one-way commands too: "выпустить шасси" and "убрать шасси", "включить свет" and "выключить свет". To use them, turn the voice on and bind the panel to the window of the game. A panel installed by an earlier version is not changed: take the fresh set from the page [Sets](https://github.com/godsfear/game-remote/releases/tag/panel-sets) and import it in place of the old one, or write the commands yourself.
 

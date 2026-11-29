@@ -11,11 +11,11 @@ from typing import Literal
 
 import segno
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from game_remote import __version__
+from game_remote import __version__, licences
 from game_remote.input import InputError
 from game_remote.input.keys import MODIFIERS, SCAN_CODES, is_modifier, key_label
 from game_remote.listening import KEYS, as_wav, engine_ready, microphones
@@ -144,6 +144,11 @@ def create_editor_app(state: AppState) -> FastAPI:
     @app.get("/api/health")
     async def health() -> dict:
         return {"status": "ok", "app": "editor", "version": __version__}
+
+    @app.get(f"/{licences.NAME}")
+    async def the_licences() -> PlainTextResponse:
+        """What the program is made of, with the licence of every part."""
+        return PlainTextResponse(licences.text())
 
     @app.get("/api/status")
     async def status() -> dict:

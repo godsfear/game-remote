@@ -6,6 +6,7 @@ import os
 import random
 import re
 import struct
+import sys
 import zipfile
 
 import pytest
@@ -124,6 +125,34 @@ def test_test_mode_offers_its_own_windows_and_has_a_voice(client, state):
     offered = client.get("/api/windows").json()["windows"]
     assert [window["exe"] for window in offered] == ["notepad.exe", "X4.exe"]
     assert state.voice.status()["state"] == "off" and state.loop is None
+
+
+def test_the_editor_shows_what_the_program_is_made_of(client):
+    """Run from the sources, the page is put together from what is installed."""
+    page = client.get("/licences.txt")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/plain")
+    for part in ("Game Remote", "MIT License", "Python 3", "fastapi", "starlette", "uvicorn"):
+        assert part in page.text, part
+    assert "Material Design Icons" in page.text and "Apache License" in page.text
+    if sys.platform == "win32":
+        for part in ("pystray", "GNU LESSER GENERAL PUBLIC LICENSE", "Vosk", "PortAudio"):
+            assert part in page.text, part
+    # What Vosk's own Python code needs is not in the program, and not on the page.
+    assert "\nrequests " not in page.text and "\ntqdm " not in page.text
+
+
+def test_the_page_of_licences_names_what_the_program_asks_for():
+    """A new dependency in ``pyproject.toml`` is a new part of the exe: it
+    goes into ``licences.PARTS`` too. (Of Vosk only the libraries are taken.)"""
+    import tomllib
+    from pathlib import Path
+
+    from game_remote.licences import PARTS
+
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    asked = {re.split(r"[^A-Za-z0-9._-]", need, maxsplit=1)[0] for need in project["dependencies"]}
+    assert asked - {"vosk"} == set(PARTS)
 
 
 def test_the_editor_checks_how_a_command_is_heard(client, state):
