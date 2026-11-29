@@ -1,5 +1,25 @@
 # Изменения / Changelog
 
+## 0.14.1
+
+Программа показывает лицензии всего, из чего она собрана.
+
+- **Ссылка «Лицензии»** внизу страницы на ПК, рядом с номером версии. Она открывает страницу, где названа каждая программа, с которой собран `GameRemote.exe`, и приведена её лицензия: Python и его библиотеки, движок речи Vosk, PortAudio, значки. Раньше эти тексты в файл не входили.
+- **В exe осталась одна библиотека PortAudio** вместо семи: та, которую программа загружает. Остальные были для других процессоров или собраны с ASIO SDK, у которого свои условия. Файл стал меньше на 0,8 МБ и весит 40 МБ.
+
+Для вас в работе программы ничего не меняется. Файл панели не изменился: наборы, сделанные в 0.14.0, читаются как прежде.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+The program shows the licences of everything it is made of.
+
+- **The link "Licences"** at the bottom of the page on the PC, next to the number of the version. It opens a page that names every program `GameRemote.exe` is built with and gives its licence: Python and its libraries, the Vosk engine of speech, PortAudio, the icons. Before, the file did not carry these texts.
+- **The exe has one PortAudio library** in place of seven: the one the program loads. The others were for other processors or built with the ASIO SDK, which has terms of its own. The file is 0.8 MB smaller and weighs 40 MB.
+
+Nothing changes in how the program works for you. The file of a panel has not changed: sets made in 0.14.0 are read as before.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.14.0
 
 Переключателю можно сказать, каким ему быть.
