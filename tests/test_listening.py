@@ -458,6 +458,8 @@ def test_a_command_is_answered_as_the_user_chose(tmp_path):
         pressed | {"game": False, "button": None},
         # A macro that was ended by its command: a sound, not its phrase again.
         pressed | {"reason": "stopped"},
+        # A toggle that was told to be what it is: no key, and a phrase for that.
+        pressed | {"reason": "already"},
     ):
         voice._remember(said)
     assert speaker.said == [
@@ -465,9 +467,10 @@ def test_a_command_is_answered_as_the_user_chose(tmp_path):
         ("Нажать не получилось", False),
         ("Команда не понята", False),
         ("", True),
+        ("Уже сделано", False),
     ]
     # Whoever held a "talk" button is told why nothing was pressed, each time.
-    assert speaker.heard == [None, "not_focused", "unheard", "not_focused", None]
+    assert speaker.heard == [None, "not_focused", "unheard", "not_focused", None, "already"]
     # A sound says only whether the button was pressed; silence says nothing.
     user.voice_reply, speaker.said = "sound", []
     voice._remember(pressed)

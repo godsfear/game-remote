@@ -741,10 +741,14 @@ function fillVoice(button) {
   el['voice-reply-label'].textContent = t(toggle ? 'editor.voiceReplyOn' : 'editor.voiceReply');
   el['voice-reply-off-field'].hidden = !toggle;
   el['voice-window-hint'].hidden = Boolean(currentPanel().window);
-  const commands = [button.voice, toggle && button.voice_on, toggle && button.voice_off];
-  const trouble = commands.map((text) => ((text || '').trim() ? voiceTrouble(text) : '')).find(Boolean) || '';
+  // The first command that is written wrong; of a toggle, which has three, it is named.
+  const [wrongId, trouble] = VOICE_FIELDS.slice(0, toggle ? 3 : 1)
+    .map(([id, field]) => [id, (button[field] || '').trim() ? voiceTrouble(button[field]) : ''])
+    .find((one) => one[1]) || [];
+  const wrong = t(trouble === 'many' ? 'editor.voiceMany' : 'editor.voiceBrackets');
   el['voice-error'].hidden = !trouble;
-  el['voice-error'].textContent = t(trouble === 'many' ? 'editor.voiceMany' : 'editor.voiceBrackets');
+  el['voice-error'].textContent = trouble && toggle
+    ? `${el[wrongId].closest('label').querySelector('span').textContent}: ${wrong}` : wrong;
   fillVoiceAdvice();
   if (checking && !checkingThis()) stopCheck(); // another button was chosen
   showVoiceCheck();
@@ -804,8 +808,10 @@ function showTries({ state, tries }) {
   const key = el['voice-key'].selectedOptions[0]?.textContent || '';
   el['voice-check-how'].textContent = state === 'listening'
     ? t('voiceState.listening') : t('editor.voiceCheckHow', { key });
-  const drawn = JSON.stringify(tries);
-  if (drawn === triesShown) return; // drawn anew, a button under the mouse would go
+  // Drawn anew, a button under the mouse would go: so only when a try came
+  // or a command changed, which changes what can be added to it.
+  const drawn = JSON.stringify([tries, addTargets().map(([id]) => commandIn(id))]);
+  if (drawn === triesShown) return;
   triesShown = drawn;
   const heardAs = (one) => one.button?.[1] === selectedId;
   el['voice-check-list'].replaceChildren(...tries.map((one) => {
@@ -815,22 +821,26 @@ function showTries({ state, tries }) {
     else if (other) verdict = t('voiceCheck.other', { name: other.label || other.id });
     const li = node('li', heardAs(one) ? 'heard' : 'missed');
     li.append(node('strong', '', verdict));
+    // Of a toggle with a command for on or for off: which of its commands it was.
+    if (heardAs(one) && one.does) li.append(node('span', '', t(`voiceCheck.does.${one.does}`, { text: one.phrase })));
     if (one.alone) li.append(node('span', '', t('voiceCheck.alone', { text: one.alone })));
     if (one.loudness < QUIET) li.append(node('span', 'warning', t('voiceCheck.quiet')));
     const play = node('button', '', t('voiceCheck.play'));
     play.type = 'button';
     play.addEventListener('click', () => { new Audio(`/api/voice/check/${one.id}.wav`).play().catch(() => {}); });
     li.append(play);
-    if (!heardAs(one) && canAddToCommand(one.alone)) {
-      // The words as the model hears them become one more way to say the command.
-      const add = node('button', '', t('voiceCheck.add', { text: one.alone }));
+    // The words as the model hears them become one more way to say a command.
+    const adds = heardAs(one) ? [] : addTargets().filter(([id]) => canAddTo(id, one.alone)).map(([id, text]) => {
+      const add = node('button', '', t(text, { text: one.alone }));
       add.type = 'button';
       add.addEventListener('click', () => {
-        add.disabled = true;
-        addToCommand(one.alone);
+        for (const each of adds) each.disabled = true; // one command has it, and no other
+        // Another try that sounded the same may have added it a moment ago.
+        if (canAddTo(id, one.alone)) addTo(id, one.alone);
       });
-      li.append(add);
-    }
+      return add;
+    });
+    li.append(...adds);
     return li;
   }));
   el['voice-check-count'].textContent = tries.length
@@ -843,16 +853,24 @@ function showTries({ state, tries }) {
 const commandNow = () => el['voice-command'].value.trim()
   || (selectedButton()?.label.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
 
-function canAddToCommand(heard) {
-  const command = commandNow();
-  return Boolean(heard) && !command.split(/[;[\]]/).some((part) => part.trim() === heard)
-    && command.length + heard.length < el['voice-command'].maxLength;
+// The commands of the chosen button a way to say it can be added to: a
+// toggle has three, and the user knows which of them was being said.
+const ADD_TO = [
+  ['voice-command', 'voiceCheck.add'], ['voice-turn-on', 'voiceCheck.addOn'], ['voice-turn-off', 'voiceCheck.addOff'],
+];
+const addTargets = () => ADD_TO.slice(0, selectedButton()?.type === 'toggle' ? 3 : 1);
+const commandIn = (id) => (id === 'voice-command' ? commandNow() : el[id].value.trim());
+
+function canAddTo(id, heard) {
+  const has = (command) => command.split(/[;[\]]/).some((part) => part.trim() === heard);
+  return Boolean(heard) && !addTargets().some(([each]) => has(commandIn(each)))
+    && commandIn(id).length + heard.length < el[id].maxLength;
 }
 
-function addToCommand(heard) {
-  const command = commandNow();
-  el['voice-command'].value = command ? `${command};${heard}` : heard;
-  el['voice-command'].dispatchEvent(new Event('input')); // saved like a command that was typed
+function addTo(id, heard) {
+  const command = commandIn(id);
+  el[id].value = command ? `${command};${heard}` : heard;
+  el[id].dispatchEvent(new Event('input')); // saved like a command that was typed
 }
 
 function fillVoiceAdvice() {

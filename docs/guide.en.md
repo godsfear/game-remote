@@ -133,6 +133,8 @@ Accuracy comes from choosing the commands. Short words and phrases that are not 
 
 When a try was heard wrong, "Add "…" to the command" writes what was heard as one more way to say it: `шасси` becomes `шасси;шоссе`. It is an ordinary part of the command: it shows in the field, it can be erased, and it travels with the set when you share it.
 
+For a toggle with the commands "turn on" and "turn off" a try that was heard as this button names the command too: "heard as 'выключить свет': turns off". Look at that line: "включить свет" heard for "выключить свет" is this button as well, but not the command you said. A toggle has three "Add" buttons, one for each command: the new way to say it goes into the command you were saying.
+
 While the check goes on no key is pressed and the program does not answer aloud, and the game need not run: the command is matched with all the commands of that panel in whatever window. The sound of the tries is kept in memory only and is erased when the check ends. The check ends with "End the check", with another button chosen, with the page closed — or by itself after three minutes without a try.
 
 ### The answer of the program

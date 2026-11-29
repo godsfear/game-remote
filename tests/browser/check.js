@@ -1410,7 +1410,37 @@ async function main() {
   ok('and is not offered again', await until(async () => (
     (await triesShown()).length === 4 && (await offers()).join('|') === 'Добавить «связь» в команду'
   )), (await offers()).join('|'));
+  // A toggle has three commands: a way to say it goes into the one that was meant.
+  await desk.locator('#button-type [data-type="toggle"]').click();
+  ok('of a toggle a try can be added to any of its three commands', await until(async () => (
+    (await offers()).join('|') === 'Добавить «связь» в команду|Добавить «связь» в «включить»|Добавить «связь» в «выключить»'
+  )), (await offers()).join('|'));
+  await desk.locator('#voice-check-list li').nth(2).getByText('в «выключить»').click();
+  ok('and is saved in that one alone', await until(() => (
+    voiced().voice_off === 'закрыть карту;связь' && voiced().voice === 'карта 2;парта' && voiced().voice_on === 'открыть карту'
+  )), JSON.stringify(voiced()));
+  ok('after which no try offers it for another command', await until(async () => (await offers()).length === 0),
+    (await offers()).join('|'));
+  tries.push({
+    id: 5, text: 'открыть карту', alone: 'открыть карту', button: ['game', voiced().id], loudness: 0.3,
+    phrase: 'открыть карту', does: 'on',
+  });
+  ok('a try heard as the toggle says which of its commands it was', await until(async () => (
+    (await triesShown())[4]?.includes('услышано «открыть карту»: включает')
+  )), (await triesShown()).join(' | '));
+  await desk.fill('#voice-turn-on', '[открыть карту');
+  ok('a command of a toggle that is written wrong is named', await until(async () => (
+    (await desk.locator('#voice-error').textContent()).startsWith('Команда «включить»: Скобка')
+  )), await desk.locator('#voice-error').textContent());
+  await desk.fill('#voice-turn-on', 'карта 2');
+  ok('the editor warns of a phrase that switches the toggle and turns it one way', await until(async () => (
+    (await desk.locator('#voice-advice').textContent()).includes('Фраза «карта 2» стоит и в команде')
+  )), await desk.locator('#voice-advice').textContent());
+  await desk.fill('#voice-turn-on', 'открыть карту');
+  await until(async () => !(await desk.locator('#voice-advice').textContent()).includes('Фраза «карта 2»'));
   await shot(desk, 'pc-editor-voice-check', { fullPage: true });
+  await desk.locator('#button-type [data-type="tap"]').click();
+  await until(() => !('voice_off' in voiced()));
   await desk.locator('#button-list li').nth(1).click();
   ok('another button chosen, the check ends and the PC is told', await until(async () => (
     checkedOnPc === null && await desk.locator('#voice-check-box').isHidden()

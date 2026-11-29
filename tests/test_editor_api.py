@@ -147,10 +147,31 @@ def test_the_editor_checks_how_a_command_is_heard(client, state):
         "button": ["demo", "map"],
         "loudness": 0.4,
     }
+    # A try heard as a toggle with a command for on or off says which of
+    # its commands it was: "turn on" heard for "turn off" is no good try.
+    folder = state.store.root / "demo"
+    data = json.loads((folder / "panel.json").read_text(encoding="utf-8"))
+    lights = {"id": "lights", "label": "Свет", "keys": "KeyL", "type": "toggle"}
+    data["buttons"].append(lights | {"voice_on": "включить свет", "voice_off": "выключить свет"})
+    (folder / "panel.json").write_text(json.dumps(data | {"format": 6}), encoding="utf-8")
+    state.store.load()
+    for text in ("выключить свет", "свет"):
+        state.voice._remember({"text": text, "button": ("demo", "lights"), "loudness": 0.4}, b"")
+    _, off, switch = client.get("/api/voice/check").json()["tries"]
+    assert (off["phrase"], off["does"]) == ("выключить свет", "off")
+    assert (switch["phrase"], switch["does"]) == ("свет", "switch")
+    assert "does" not in state.voice.tries[1]  # what the PC keeps is as it was heard
+    # The command is changed after the try: the phrase that was heard is not
+    # taken for the one the toggle has now, which would make a bad try a good one.
+    data["buttons"][-1]["voice_off"] = "погасить свет"
+    (folder / "panel.json").write_text(json.dumps(data | {"format": 6}), encoding="utf-8")
+    state.store.load()
+    _, off, switch = client.get("/api/voice/check").json()["tries"]
+    assert "does" not in off and switch["does"] == "switch"
     played = client.get("/api/voice/check/1.wav")
     assert played.headers["content-type"] == "audio/wav" and played.content[:4] == b"RIFF"
     assert len(played.content) == 44 + 3200
-    assert client.get("/api/voice/check/2.wav").status_code == 404
+    assert client.get("/api/voice/check/9.wav").status_code == 404
     assert client.delete("/api/voice/check").status_code == 403
     ended = client.delete("/api/voice/check", headers=ORIGIN)
     assert ended.json()["button"] is None and ended.json()["tries"] == []

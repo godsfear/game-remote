@@ -96,28 +96,32 @@ def replies(text: str) -> list[str]:
     return [reply.strip() for reply in text.split(";") if reply.strip()]
 
 
-def spoken(button) -> list[str]:
-    """The phrases that press a button: of its command, or else its label, and
-    of the commands that turn a toggle on and off. A label is said as it
-    stands: its ";" and "[" are not the marks of a command."""
+def _commands(button) -> tuple[list[str], list[str], list[str]]:
+    """The phrases of a button by what they do: press it (those of its
+    command, or else its label), turn a toggle on, turn it off. A label is
+    said as it stands: its ";" and "[" are not the marks of a command."""
     if button.voice:
-        found = phrases(button.voice)
+        press = phrases(button.voice)
     else:
         label = words(button.label)
-        found = [label] if label else []  # a label of signs only has nothing to say
-    for command in (button.voice_on, button.voice_off):
-        if command:
-            found += phrases(command)
-    return list(dict.fromkeys(found))
+        press = [label] if label else []  # a label of signs only has nothing to say
+    on = phrases(button.voice_on) if button.voice_on else []
+    off = phrases(button.voice_off) if button.voice_off else []
+    return press, on, off
+
+
+def spoken(button) -> list[str]:
+    """The phrases that press a button, each once."""
+    press, on, off = _commands(button)
+    return list(dict.fromkeys(press + on + off))
 
 
 def wanted(button, phrase: str) -> bool | None:
     """What a phrase asks of a toggle: to be on, to be off, or (None) to be
-    the other of what it is. A phrase of both commands turns it on."""
-    for want, command in ((True, button.voice_on), (False, button.voice_off)):
-        if command and phrase in phrases(command):
-            return want
-    return None
+    the other of what it is. A phrase that stands in two commands turns the
+    toggle on before it turns it off, and either before it switches it."""
+    _, on, off = _commands(button)
+    return True if phrase in on else False if phrase in off else None
 
 
 def nearest(text: str, phrases: list[str]) -> str:
@@ -174,6 +178,8 @@ def advice(panel, knows: Callable[[str], bool] | None = None) -> dict[str, list[
         same     another button has this very phrase
         alike    another button has a phrase much like this one
         both     a phrase turns the toggle on and off: it turns it on
+        oneway   a phrase that presses the toggle turns it on or off too:
+                 it does not switch it
     """
     said = {button.id: spoken(button) for button in panel.buttons}
     found: dict[str, list[list[str]]] = {}
@@ -192,8 +198,12 @@ def advice(panel, knows: Callable[[str], bool] | None = None) -> dict[str, list[
             strange = [word for phrase in mine for word in phrase.split() if not knows(word)]
             if strange:
                 notes.append(["unknown", strange[0]])
-        if button.voice_off and any(wanted(button, one) for one in phrases(button.voice_off)):
+        press, on, off = _commands(button)
+        if set(on) & set(off):
             notes.append(["both"])
+        oneway = [phrase for phrase in press if phrase in on or phrase in off]
+        if oneway:
+            notes.append(["oneway", oneway[0]])
         if notes:
             found[button.id] = notes
     for button, other, what in _the_same_and_alike(panel.buttons, said):

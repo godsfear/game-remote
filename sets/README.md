@@ -39,6 +39,18 @@
 - Набор с макросами обязан называть окно игры (`"window": "Game.exe"`) и формат (`"format": 2`). Макрос работает только в этом окне, а тот, кто импортирует набор, видит имя окна и число макросов. Такой набор открывается версией 0.8.0 и новее.
 - Привязку к окну игры (`"window": "Game.exe"`) указывайте, если знаете имя exe: тогда нажатия не попадут в другую программу.
 
+### Голос
+
+Кнопки набора можно нажимать голосом; как это устроено, сказано в разделе [«Голос»](../docs/guide.md#голос) руководства.
+
+- `"voice"` у кнопки — команда, записанная так, как она звучит: `"шасси"`. `"reply"` — что программа отвечает вслух; у переключателя есть ещё `"reply_off"`, ответ при выключении. Набор с такими полями называет `"format": 5` и открывается версией 0.13.0 и новее.
+- `"voice_on"` и `"voice_off"` у переключателя — команды в одну сторону: «выпустить шасси» и «убрать шасси». Набор с ними называет `"format": 6` и открывается версией 0.14.0 и новее.
+- Команду и ответ говорят на своём языке, поэтому в переводе (`panel.ru.json`) они записаны отдельно, по `id` кнопок, и из `panel.json` не берутся. Сейчас программа слышит только русскую речь.
+- Голос работает только у панели, привязанной к окну игры: укажите `"window"`, если знаете имя exe.
+- Перед отправкой уберите из команд варианты, подобранные под ваш голос при проверке, например `шасси;шоссе`: другому человеку они только мешают.
+
+Редактор пишет `"format"` сам, и всегда номер своей версии, что бы ни было в наборе. Какая версия нужна набору, сказано на странице наборов.
+
 ### Картинки
 
 - Присылайте картинки, которые сделали сами или которые разрешено распространять. Источник и лицензию укажите в `README.md` набора.
@@ -105,6 +117,16 @@ A set does not need a picture for every button. One tile and the icons of the pr
 Such a set says `"format": 3` and is read by version 0.11.0 and newer. The Star Citizen set is built so: one tile and eighteen icons.
 
 A button may take more than one cell of the grid: `"width": 2` or `"height": 2` on a button, from 1 to 4. A set with such a button says `"format": 4` and is read by version 0.12.0 and newer.
+
+### Voice
+
+The buttons of a set can be pressed by voice; the section ["Voice"](../docs/guide.en.md#voice) of the guide tells how it works.
+
+- `"voice"` on a button is its command, written the way it sounds: `"шасси"`. `"reply"` is what the program answers aloud; a toggle has `"reply_off"` too, its answer for turning off. A set with these fields says `"format": 5` and is read by version 0.13.0 and newer.
+- `"voice_on"` and `"voice_off"` on a toggle are its one-way commands: "выпустить шасси" and "убрать шасси". A set with them says `"format": 6` and is read by version 0.14.0 and newer.
+- A command and an answer are said in their own language, so a translation (`panel.ru.json`) has them apart, by the `id` of the buttons, and they are not taken from `panel.json`. For now the program hears Russian speech only.
+- The voice works only for a panel that is bound to the window of its game: name the `"window"` if you know the name of the exe.
+- Before you send the set, take out of the commands the ways to say them that were found for your own voice in the check, such as `шасси;шоссе`: to another person they are only in the way.
 
 The editor writes `"format"` by itself, and always the number of its own version, whatever the set holds: a set exported from version 0.12.0 says `"format": 4` and is read by 0.12.0 and newer. The page of sets says which version a set needs.
 

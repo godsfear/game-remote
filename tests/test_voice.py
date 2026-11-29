@@ -149,7 +149,10 @@ def test_a_toggle_is_told_what_to_be():
     # They are warned of like any command, and of a phrase that stands in both.
     numbered = {"id": "a", "label": "Свет", "type": "toggle", "voice_off": "свет 2"}
     assert advice(panel(numbered)) == {"a": [["digits"]]}
-    assert advice(panel(both.model_dump(exclude={"keys"}))) == {"b": [["both"]]}
+    # And of a phrase that would switch the toggle, the label too, and turns
+    # it one way: "свет" of the first button turns it on and never off.
+    assert advice(panel(lights.model_dump(exclude={"keys"}))) == {"a": [["oneway", "свет"]]}
+    assert advice(panel(both.model_dump(exclude={"keys"}))) == {"b": [["both"], ["oneway", "щит"]]}
 
 
 def test_a_panel_of_many_phrases_is_not_compared_without_end():

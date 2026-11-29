@@ -34,7 +34,7 @@ from game_remote.panels import (
 from game_remote.saying import outputs
 from game_remote.state import AppState
 from game_remote.user_settings import Language, save_user_settings
-from game_remote.voice import advice
+from game_remote.voice import advice, spoken, wanted
 from game_remote.web import web_dir
 
 log = logging.getLogger(__name__)
@@ -394,7 +394,23 @@ def create_editor_app(state: AppState) -> FastAPI:
 
     @app.get("/api/voice/check")
     async def voice_check() -> dict:
-        return state.voice.check_status()
+        status = state.voice.check_status()
+        return status | {"tries": [_with_what_it_does(one) for one in status["tries"]]}
+
+    def _with_what_it_does(tried: dict) -> dict:
+        """A try that was heard as a toggle with a command for on or for off,
+        with what the phrase that was heard does: so the page tells "turn on"
+        heard for "turn off" from a try that went well. The commands may have
+        been changed since the try: a phrase the toggle has no more is not
+        taken for another, and the try is left as it is."""
+        loaded = state.store.get(tried["button"][0]) if tried["button"] else None
+        button = loaded.panel.button(tried["button"][1]) if loaded else None
+        if button is None or not (button.voice_on or button.voice_off):
+            return tried
+        if tried["text"] not in spoken(button):
+            return tried
+        does = {True: "on", False: "off", None: "switch"}[wanted(button, tried["text"])]
+        return tried | {"phrase": tried["text"], "does": does}
 
     @app.post("/api/voice/check")
     async def begin_voice_check(body: Checked) -> dict:
