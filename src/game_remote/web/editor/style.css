@@ -211,6 +211,8 @@ summary { cursor: pointer; }
 /* The boxes of the footer stand one under another: side by side they push
    the buttons onto a line of their own. */
 footer .checks { display: grid; gap: 4px; }
+/* The link stands under the version for the same reason: it takes no width. */
+footer .about { display: grid; gap: 4px; }
 footer a { color: inherit; }
 footer { margin-top: 20px; flex-wrap: wrap; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
 

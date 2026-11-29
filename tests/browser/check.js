@@ -862,6 +862,13 @@ async function main() {
       > document.getElementById('check-updates').getBoundingClientRect().top;
     return under && quit.top < boxes.bottom && quit.bottom > boxes.top;
   }));
+  // Fonts differ from one system to another, and a footer that is wider by a word wraps on some.
+  ok('the link to the licences stands under the version and takes no width of the footer', await desk.evaluate(() => {
+    const version = document.getElementById('version').getBoundingClientRect();
+    const link = document.querySelector('footer .about a').getBoundingClientRect();
+    const about = document.querySelector('footer .about').getBoundingClientRect();
+    return link.top >= version.bottom && about.width <= Math.max(version.width, link.width) + 1;
+  }));
   // The steps change places, and one of them goes away.
   await desk.locator('#step-list li').nth(1).locator('button', { hasText: '↑' }).click();
   ok('a step moves up', (await desk.locator('#step-list li .keys').allTextContents()).join() === 'Enter,M');
