@@ -1,5 +1,31 @@
 # Изменения / Changelog
 
+## 0.14.0
+
+Переключателю можно сказать, каким ему быть.
+
+- **Команды «включить» и «выключить».** У переключателя в блоке «Голос» появились две команды в одну сторону: «выпустить шасси» и «убрать шасси». Обычная команда по-прежнему переключает, как касание. Раньше обе фразы только переключали, и «убрать шасси» при убранных шасси выпускало их.
+- **«Уже сделано».** Если переключатель уже в нужном положении, программа ничего не нажимает и отвечает «Уже сделано»; в режиме сигнала звучит низкий тон. Список нажатий на ПК и телефон с кнопкой «говорить» показывают, что клавиша не нажата. Программа не видит игру и считает свои нажатия: если подсветка кнопки разошлась с игрой, поправьте её долгим касанием на телефоне.
+- **Проверка различает команды переключателя.** Попытка, услышанная как эта кнопка, называет фразу и что она делает: «услышано „выключить свет“: выключает». Услышанный вариант дописывается в ту из трёх команд, которую вы выберете.
+- **Редактор предупреждает** о фразе, записанной в обе команды, и о фразе, которая стоит и в обычной команде, и в команде в одну сторону. Ошибку записи у переключателя он называет вместе с полем.
+- **Образец Star Citizen.** У шасси и фар появились команды в одну сторону: «выпустить шасси», «убрать шасси», «включить свет», «выключить свет». Панель, поставленную прежней версией, программа не меняет: возьмите свежий набор на странице «Sets / Наборы» или впишите команды сами.
+
+Новые команды хранятся в файле панели, и его формат стал шестым. Панели и наборы прежних версий читаются как раньше. Набор с командой «включить» или «выключить» прежние версии не откроют и попросят обновить программу; эта версия записывает шестой формат в каждую панель, которую сохраняет.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+A toggle can be told what to be.
+
+- **The commands "turn on" and "turn off".** The block "Voice" of a toggle has two one-way commands now: "выпустить шасси" (lower the gear) and "убрать шасси" (raise it). The usual command switches still, as a touch does. Before, both phrases only switched, and "raise the gear" lowered a gear that was up.
+- **"Done already".** When the toggle is so already, the program presses nothing and answers "Уже сделано"; where a sound is chosen for an answer, the low one is made. The list of presses on the PC and a phone with the "talk" button show that no key was pressed. The program does not see the game and counts its own presses: when the light of a button differs from the game, set it right with a long touch on the phone.
+- **The check tells the commands of a toggle apart.** A try that was heard as this button names the phrase and what it does. What was heard is added to the one of the three commands you choose.
+- **The editor warns** of a phrase written in both commands, and of a phrase that stands in the usual command and in a one-way command too. A command of a toggle that is written wrong is named with its field.
+- **The Star Citizen sample.** The landing gear and the lights have one-way commands. A panel installed by an earlier version is not changed: take the fresh set from the page "Sets", or write the commands yourself.
+
+The new commands are kept in the file of a panel, and its format is now the sixth. Panels and sets of earlier versions are read as before. A set with a command "turn on" or "turn off" is not opened by earlier versions, which ask to update the program; this version writes the sixth format into every panel it saves.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.13.0
 
 Кнопки можно нажимать голосом.
