@@ -112,8 +112,8 @@ class Program:
 
     # -- helpers ---------------------------------------------------------------
 
-    def get(self, url: str) -> dict:
-        with _opener.open(url, timeout=3) as response:
+    def get(self, url: str, timeout: float = 3) -> dict:
+        with _opener.open(url, timeout=timeout) as response:
             return json.load(response)
 
     def get_text(self, url: str) -> str:
@@ -219,8 +219,10 @@ def check(program: Program, say=print) -> None:
     say(f"pages are served, {len(links)} address(es) for the QR code")
 
     # The voice: off, and on Windows the engine is in the program and loads.
-    # A model is not fetched here, and no microphone is opened.
-    voice = program.get(program.editor + "/api/voice")
+    # A model is not fetched here, and no microphone is opened. The first
+    # question about the voice loads the engine and the library of the sound:
+    # on a slow machine that took more than the three seconds of an answer.
+    voice = program.get(program.editor + "/api/voice", timeout=30)
     assert voice["state"] == "off" and isinstance(voice["microphones"], list), voice
     assert isinstance(voice["speakers"], list), voice
     if sys.platform == "win32":
