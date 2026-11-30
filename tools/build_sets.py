@@ -1,19 +1,24 @@
 """Checks the sets of the catalogue and packs each one into a zip.
 
     python tools/build_sets.py              # check only
-    python tools/build_sets.py dist/sets    # check, then write <name>.zip of every set
-                                            # and sets.md, the list of them
+    python tools/build_sets.py dist/sets    # check, then write <name>.zip of every set,
+                                            # sets.json, the list of them for the program,
+                                            # and sets.md, the same list for people
 
 The catalogue is the folder ``sets`` and the set that ships inside the
 program. A set passes when the program itself imports its zip in every
 language the set has: the check is the same code a user's import runs, so
 what the catalogue offers can be imported. On top of that a set of the
-catalogue says its language and holds no file it does not use.
+catalogue says its language and what it is for, has a cover the list can
+carry and holds no file it does not use.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
+import json
 import os
 import re
 import sys
@@ -21,16 +26,36 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from game_remote.panels import MAX_SET_BYTES, PANEL_FILE, Panel, PanelSet, PanelStore, read_set
+from pydantic import ValidationError
+
+from game_remote.catalogue import (
+    LIST_FILE,
+    LIST_FORMAT,
+    MAX_COVER_BYTES,
+    MAX_SET_NAME,
+    SET_NAME,
+    ListedSet,
+    ListedTexts,
+    SetsList,
+)
+from game_remote.panels import (
+    MAX_SET_BYTES,
+    PANEL_FILE,
+    Panel,
+    PanelSet,
+    PanelStore,
+    read_set,
+    short_error,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / "sets", ROOT / "src" / "game_remote" / "samples")
 # The name of the folder is the name of the zip and of the game's folder on a PC.
-NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+NAME = re.compile(SET_NAME)
 # Notes of the author: where the pictures come from, what the keys assume.
 NOTES = "README.md"
-# The list of the sets, written next to the zips: the text of the page they are
-# downloaded from.
+# The list of the sets for people, written next to the zips: the text of the
+# page they are downloaded from.
 INDEX = "sets.md"
 INDEX_HEAD = """\
 Готовые наборы кнопок для Game Remote. Скачайте zip нужной игры ниже и нажмите \
@@ -43,22 +68,73 @@ press "Import a set" in the editor on the PC. How to send your own set: \
 """
 # GitHub Actions names the repository the workflow runs in.
 REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "godsfear/game-remote")
+# The first version of the program that reads each format of the file of a
+# panel. A set of the catalogue has a description, and that came with format
+# 8: there is no set of an older format to name a version for.
+NEEDS = {8: "0.16.0"}
+# The name and the description of a set are plain text. The page of sets
+# would make a link of an address of a site or of mail by itself.
+LINK = re.compile(r"https?://|www\.|\S+@\S+\.\S+", re.IGNORECASE)
+# What the page of sets, which is Markdown, would take for its marks.
+MARKS = re.compile(r"([\\`*_\[\]<>~|])")
 
 
-def build(folder: Path) -> tuple[bytes, PanelSet]:
-    """The zip of the set in ``folder``, and the set as it was read. A ValueError
-    says what is wrong with it."""
-    if not NAME.match(folder.name) or len(folder.name) > 40:
+def plain(text: str) -> str:
+    """A text for the page of sets, shown as the text it is and not as Markdown."""
+    return MARKS.sub(r"\\\1", text)
+
+
+def needs(panel: Panel) -> str:
+    """The first version of the program that reads the set. An older one asks
+    for an update, and the lists say for which."""
+    return NEEDS[max(panel.format, panel.needs_format())]
+
+
+def listed(name: str, data: bytes, panel_set: PanelSet) -> ListedSet:
+    """What the list says of a set: its texts in every language it has, its
+    cover, and the size and the sum its zip is taken by."""
+    panel = panel_set.panel
+    texts = {}
+    for language in (panel.language, *panel_set.translations):
+        shown = panel_set.in_language(language)
+        texts[language] = ListedTexts(name=shown.name, about=shown.about)
+    cover = (panel_set.folder / panel.cover).read_bytes() if panel.cover else None
+    return ListedSet(
+        name=name,
+        size=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        format=max(panel.format, panel.needs_format()),
+        needs=needs(panel),
+        language=panel.language,
+        window=panel.window,
+        buttons=len(panel.buttons),
+        macros=panel.macros(),
+        cover=base64.b64encode(cover).decode("ascii") if cover else None,
+        texts=texts,
+    )
+
+
+def build(folder: Path) -> tuple[bytes, ListedSet]:
+    """The zip of the set in ``folder``, and what the list says of it. A
+    ValueError says what is wrong with the set."""
+    if not NAME.match(folder.name) or len(folder.name) > MAX_SET_NAME:
         raise ValueError("name the folder with small Latin letters, digits and -")
     panel_set = read_set(folder)
-    if panel_set.panel.language is None:
+    panel = panel_set.panel
+    if panel.language is None:
         raise ValueError(f'{PANEL_FILE}: say the language of the texts, e.g. "language": "en"')
-    files = {PANEL_FILE, *panel_set.panel.images()}
+    if not panel.about:
+        # Whoever chooses a set reads it before the set is downloaded.
+        raise ValueError(f'{PANEL_FILE}: say what the set is for, in "about"')
+    if panel.cover and (folder / panel.cover).stat().st_size > MAX_COVER_BYTES:
+        limit = MAX_COVER_BYTES // 1000
+        raise ValueError(f"{panel.cover}: the cover of a set of the catalogue is up to {limit} KB")
+    files = {PANEL_FILE, *panel.images()}
     files.update(f"panel.{language}.json" for language in panel_set.translations)
     unused = sorted(path.name for path in folder.iterdir() if path.name not in files | {NOTES})
     if unused:
         raise ValueError(f"{unused[0]}: the set does not use this file")
-    if panel_set.panel.macros() and not panel_set.panel.window:
+    if panel.macros() and not panel.window:
         # A macro runs only in the window of its game, and whoever imports the
         # set is shown that window.
         raise ValueError(f'{PANEL_FILE}: a set with macros says the "window" of its game')
@@ -76,35 +152,31 @@ def build(folder: Path) -> tuple[bytes, PanelSet]:
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         store = PanelStore(Path(temporary))
-        for language in (panel_set.panel.language, *panel_set.translations):
+        for language in (panel.language, *panel_set.translations):
             store.import_set(data, language, macros=True)  # the catalogue is read by people
-    return data, panel_set
+    try:
+        one = listed(folder.name, data, panel_set)
+    except ValidationError as error:  # what the list does not take, in a line
+        raise ValueError(short_error(error)) from error
+    # The language of the set comes first: a text a translation took from the
+    # set is found wrong in the file of the set.
+    for language, texts in one.texts.items():
+        file = PANEL_FILE if language == one.language else f"panel.{language}.json"
+        for what, text in (("name", texts.name), ("description", texts.about)):
+            if LINK.search(text):
+                raise ValueError(f"{file}: a {what} is plain text, without links")
+    return data, one
 
 
-def needs(panel: Panel) -> str | None:
-    """The first version of the program that reads the set, when not every
-    version does. An older one answers such a set with an error nobody
-    understands, so the page of sets says it."""
-    # The program writes the number of its format into every set it exports,
-    # whatever the set holds: format 2, the one with macros, came with 0.8.0,
-    # format 3, the one with signs and a tile, with 0.11.0, format 4, the one
-    # with buttons of more than one cell, with 0.12.0, format 5, the one with
-    # voice commands, with 0.13.0, format 6, the one with commands that tell
-    # a toggle what to be, with 0.14.0, format 7, the one with the Pause key,
-    # with 0.15.0, format 8, the one with a description, with 0.16.0. Toggle
-    # buttons came with 0.6.0.
-    formats = {
-        2: "0.8.0",
-        3: "0.11.0",
-        4: "0.12.0",
-        5: "0.13.0",
-        6: "0.14.0",
-        7: "0.15.0",
-        8: "0.16.0",
-    }
-    version = formats.get(max(panel.format, panel.needs_format()))
-    toggles = any(button.type == "toggle" for button in panel.buttons)
-    return version or ("0.6.0" if toggles else None)
+def for_people(one: ListedSet) -> str:
+    """The lines of a set on the page the zips are downloaded from."""
+    name = plain(one.texts[one.language].name)
+    languages = [one.language, *(code for code in one.texts if code != one.language)]
+    line = f"- **{name}** — `{one.name}.zip` — {', '.join(languages)}"
+    line += f" — нужен Game Remote {one.needs} или новее / needs Game Remote {one.needs} or newer"
+    # A translation without a description of its own has the one of the set.
+    said = dict.fromkeys(one.texts[code].about for code in languages)
+    return "\n".join([line, *("  - " + plain(about) for about in said)])
 
 
 def catalogue(sources: tuple[Path, ...] = SOURCES) -> list[Path]:
@@ -122,30 +194,27 @@ def main(argv: list[str], sources: tuple[Path, ...] = SOURCES) -> int:
         target.mkdir(parents=True, exist_ok=True)
     failed = False
     seen: set[str] = set()
-    lines = []
+    sets: list[ListedSet] = []
     for folder in catalogue(sources):
         try:
             if folder.name in seen:
                 raise ValueError("two sets have this name")
             seen.add(folder.name)
-            data, panel_set = build(folder)
+            data, one = build(folder)
         except (OSError, ValueError) as error:
             failed = True
             print(f"FAIL {folder.name}: {error}")
             continue
         print(f"ok   {folder.name}: {len(data)} bytes")
+        sets.append(one)
         if target is not None:
             (target / f"{folder.name}.zip").write_bytes(data)
-            languages = ", ".join([panel_set.panel.language, *panel_set.translations])
-            line = f"- **{panel_set.panel.name}** — `{folder.name}.zip` — {languages}"
-            version = needs(panel_set.panel)
-            if version:
-                line += f" — нужен Game Remote {version} или новее"
-                line += f" / needs Game Remote {version} or newer"
-            lines.append(line)
     if target is not None:
-        text = INDEX_HEAD.format(repository=REPOSITORY) + "\n" + "\n".join(lines) + "\n"
-        (target / INDEX).write_text(text, encoding="utf-8")
+        program = SetsList(format=LIST_FORMAT, sets=sets).model_dump()
+        text = json.dumps(program, ensure_ascii=False, indent=2) + "\n"
+        (target / LIST_FILE).write_text(text, encoding="utf-8")
+        people = [INDEX_HEAD.format(repository=REPOSITORY), *(for_people(one) for one in sets)]
+        (target / INDEX).write_text("\n".join(people) + "\n", encoding="utf-8")
     return 1 if failed else 0
 
 

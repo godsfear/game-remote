@@ -14,7 +14,7 @@
 
 ### Как добавить набор
 
-1. Соберите игру в редакторе Game Remote и проверьте кнопки в самой игре. В поле «Описание» напишите строку-другую: для чего набор и что о нём надо знать до установки. Набор с описанием называет `"format": 8` и открывается версией 0.16.0 и новее.
+1. Соберите игру в редакторе Game Remote и проверьте кнопки в самой игре. В поле «Описание» напишите строку-другую: для чего набор и что о нём надо знать до установки. Без описания набор в каталог не принимается. Название и описание — простой текст, без адресов сайтов и почты. Набор с описанием называет `"format": 8` и открывается версией 0.16.0 и новее.
 2. Нажмите «Экспортировать набор» и укажите язык подписей.
 3. Распакуйте zip в новую папку здесь. Имя папки — маленькие латинские буквы, цифры и `-`, например `sets/elite-dangerous`. Оно станет именем файла набора.
 4. По желанию добавьте переводы и файл `README.md` с пояснениями (см. ниже).
@@ -69,14 +69,15 @@
 
 - Присылайте картинки, которые сделали сами или которые разрешено распространять. Источник и лицензию укажите в `README.md` набора.
 - Логотипы, иконки и кадры из игры — только если правила издателя разрешают использовать их в фанатских материалах. Дайте ссылку на эти правила.
+- Обложка набора — до 100 КБ: она попадает в список наборов, который программа читает целиком. Редактор уменьшает загруженную обложку до 512 пикселей, и обычно она в этот предел укладывается.
 - Картинка — PNG, JPEG или WebP до 2 МБ. Редактор сам уменьшает картинки кнопок при загрузке, так что экспортированный набор уже подходит.
 
 ### Что проверяется автоматически
 
 При каждом pull request тесты запускают `tools/build_sets.py`. Набор проходит, если программа сама импортирует его на каждом его языке. Это значит:
 
-- `panel.json` верный, и в нём указан язык;
-- все картинки на месте и действительно картинки;
+- `panel.json` верный, в нём указаны язык и описание набора;
+- все картинки на месте и действительно картинки, а обложка не больше 100 КБ;
 - переводы ссылаются на существующие кнопки и называют все экраны;
 - в папке нет лишних файлов, а её имя подходит.
 
@@ -94,7 +95,7 @@ A set presses the keys the game has by default. If you changed them in the game,
 
 ### How to add a set
 
-1. Build the game in the editor of Game Remote and try the buttons in the game itself. In the field "Description" write a line or two: what the set is for and what to know before installing it. A set with a description says `"format": 8` and is read by version 0.16.0 and newer.
+1. Build the game in the editor of Game Remote and try the buttons in the game itself. In the field "Description" write a line or two: what the set is for and what to know before installing it. The catalogue takes no set without a description. The name and the description are plain text, without addresses of sites or of mail. A set with a description says `"format": 8` and is read by version 0.16.0 and newer.
 2. Press "Export as a set" and say the language of the labels.
 3. Unpack the zip into a new folder here. Name the folder with small Latin letters, digits and `-`, for example `sets/elite-dangerous`. It becomes the name of the set's file.
 4. Add translations and a `README.md` with notes if you like (see below).
@@ -149,14 +150,15 @@ The editor writes `"format"` by itself, and always the number of its own version
 
 - Send pictures you made yourself or that may be distributed. Name the source and the licence in the `README.md` of the set.
 - Logos, icons and screenshots of a game only if the publisher's rules allow them in fan-made material. Link to those rules.
+- The cover of a set is up to 100 KB: it goes into the list of sets, which the program reads as a whole. The editor shrinks an uploaded cover to 512 pixels, and as a rule it fits.
 - A picture is a PNG, JPEG or WebP of up to 2 MB. The editor shrinks the pictures of buttons when they are uploaded, so an exported set already fits.
 
 ### What is checked automatically
 
 On every pull request the tests run `tools/build_sets.py`. A set passes when the program itself imports it in every language it has. That means:
 
-- `panel.json` is valid and says its language;
-- every picture is there and really is a picture;
+- `panel.json` is valid and says its language and what the set is for;
+- every picture is there and really is a picture, and the cover is up to 100 KB;
 - the translations refer to buttons that exist and name every screen;
 - the folder holds no other files and has a fitting name.
 
