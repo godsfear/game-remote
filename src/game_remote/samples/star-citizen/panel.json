@@ -1,7 +1,8 @@
 {
-  "format": 6,
+  "format": 8,
   "language": "en",
   "name": "Star Citizen",
+  "about": "Takeoff and landing, flight and emotes: eighteen buttons with the keys the game has by default.",
   "columns": 2,
   "shape": "square",
   "cover": "cover.jpg",

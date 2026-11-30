@@ -125,6 +125,11 @@ def test_the_page_says_which_version_a_set_with_signs_needs(tmp_path):
     assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "paused",)) == 0
     listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
     assert listed.splitlines()[-1].endswith("needs Game Remote 0.15.0 or newer")
+    # And the description of a set after that.
+    write_set(tmp_path / "about", panel={**ELITE, "format": 8, "about": "Flight and combat."})
+    assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "about",)) == 0
+    listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
+    assert listed.splitlines()[-1].endswith("needs Game Remote 0.16.0 or newer")
 
 
 @pytest.mark.parametrize(

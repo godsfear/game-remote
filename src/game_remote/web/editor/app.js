@@ -18,7 +18,7 @@ const COLORS = ['#2b5fd9', '#7a4fd1', '#2f9e62', '#1f8a8a', '#c9822b', '#c44f6a'
 const el = Object.fromEntries([
   'save-state', 'fake', 'offline', 'game-list', 'panel-errors', 'add-game', 'connect', 'phones',
   'show-qr', 'connect-body', 'qr', 'no-address', 'address', 'address-row', 'no-game', 'game-card',
-  'game-name', 'columns', 'columns-less', 'columns-more', 'delete-game', 'buttons-card',
+  'game-name', 'game-about', 'columns', 'columns-less', 'columns-more', 'delete-game', 'buttons-card',
   'button-list', 'add-button', 'button-card', 'button-label', 'combo', 'record', 'combo-error',
   'manual', 'manual-key', 'button-type', 'type-hint', 'colors', 'duplicate-button',
   'delete-button', 'preview-card', 'rotate', 'phone', 'phone-name', 'preview', 'preview-empty',
@@ -205,6 +205,8 @@ function stepsForFile(button) {
 function forFile(panel) {
   return {
     name: panel.name.trim(),
+    // A field of spaces only is no description. The PC makes one paragraph of the rest.
+    about: (panel.about || '').trim() || null,
     columns: panel.columns,
     window: panel.window || null,
     cover: panel.cover || null,
@@ -428,6 +430,7 @@ function fillGameForm() {
   el['no-game'].hidden = Boolean(panel);
   if (!panel) return;
   if (document.activeElement !== el['game-name']) el['game-name'].value = panel.name;
+  if (document.activeElement !== el['game-about']) el['game-about'].value = panel.about || '';
   el.columns.textContent = String(panel.columns);
   el['columns-less'].disabled = panel.columns <= 1;
   el['columns-more'].disabled = panel.columns >= 8;
@@ -1552,6 +1555,18 @@ el['game-name'].addEventListener('input', () => {
   renderGames();
   renderPreview();
   changed();
+});
+el['game-about'].addEventListener('input', () => {
+  currentPanel().about = el['game-about'].value;
+  changed();
+});
+// The PC keeps a description as one paragraph. When the typing is over the
+// field shows it so, and not the breaks of lines that are not kept.
+el['game-about'].addEventListener('change', () => {
+  const panel = currentPanel();
+  if (!panel) return;
+  panel.about = el['game-about'].value.replace(/\s+/g, ' ').trim();
+  el['game-about'].value = panel.about;
 });
 el['columns-less'].addEventListener('click', () => changeColumns(-1));
 el['columns-more'].addEventListener('click', () => changeColumns(1));

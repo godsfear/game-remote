@@ -166,7 +166,7 @@ def test_packaged_panels_are_valid_in_both_languages(russian):
 def test_the_sample_is_pressed_by_voice_in_russian_and_answers_in_both_languages():
     packed = read_set(sample_dir(SAMPLE_ID))
     russian, english = packed.in_language("ru"), packed.in_language("en")
-    assert (russian.format, english.format) == (6, 6)
+    assert (russian.format, english.format) == (8, 8)
     # Every button has a Russian command of its own, and none is like another's.
     assert all(button.voice for button in russian.buttons) and advice(russian) == {}
     said = {button.id: spoken(button) for button in russian.buttons}
@@ -642,7 +642,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     After that write the new picture of the files here. (Toggles came in 0.6.0 without it, and 0.5.0
     answers them with "buttons.0.type: Input should be".)"""
     image = r"pattern=^[A-Za-z0-9_-][A-Za-z0-9_. -]{0,80}\.(png|jpg|jpeg|webp)$"
-    assert FORMAT == 7
+    assert FORMAT == 8
     # The keys the program presses are a part of the format too: a new one
     # goes into NEW_KEYS with a new number.
     assert len(SCAN_CODES) == 115 + len(NEW_KEYS)
@@ -673,11 +673,12 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "Step.hold": "maximum=5000 minimum=1",
         "Step.keys": "",
         "Step.wait": "maximum=5000 minimum=0",
+        "about": "maxLength=200",
         "background": image,
         "buttons": "maxItems=200",
         "columns": "maximum=8 minimum=1",
         "cover": image,
-        "format": "enum=[1, 2, 3, 4, 5, 6, 7]",
+        "format": "enum=[1, 2, 3, 4, 5, 6, 7, 8]",
         "language": "pattern=^[a-z]{2}$",
         "name": "maxLength=60 minLength=1",
         "screens": "maxItems=8 maxLength=24 minLength=1",
@@ -689,6 +690,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     }
     # The translations of a set travel with it and are read as strictly.
     assert picture(Translation) == {
+        "about": "maxLength=200",
         "labels": "maxLength=40",
         "name": "maxLength=60 minLength=1",
         "reply": "maxLength=200",
@@ -837,6 +839,32 @@ def test_a_button_has_a_voice_command_and_answers(tmp_path):
             with pytest.raises(ValueError, match='voice command or a reply says "format": 5'):
                 read_set(write_set(tmp_path / "old", spoken | silent))
         assert read_set(write_set(tmp_path / "new", spoken | {"format": 5}))
+
+
+def test_a_set_has_a_description_in_every_language(tmp_path):
+    told = MINIMAL | {"about": "Flight and combat."}
+    assert Panel.model_validate(told).needs_format() == 8
+    # An empty description is a field the program before it does not know.
+    for new in (told, MINIMAL | {"about": ""}):
+        for old in ({}, {"format": 7}):
+            with pytest.raises(ValueError, match='a description says "format": 8'):
+                read_set(write_set(tmp_path / "old", new | old))
+    english = told | {"format": 8, "language": "en"}
+    folder = write_set(tmp_path / "new", english, ru={"about": "Полёт и бой."})
+    packed = read_set(folder)
+    assert packed.in_language("ru").about == "Полёт и бой."
+    assert packed.in_language("en").about == "Flight and combat."
+    # However it was typed, a description is kept as one paragraph.
+    typed = MINIMAL | {"about": "  Flight\n and  combat. "}
+    assert Panel.model_validate(typed).about == "Flight and combat."
+    assert Translation.model_validate({"about": "Полёт\nи бой."}).about == "Полёт и бой."
+    # Without its own, a translation keeps the description the set has.
+    folder = write_set(tmp_path / "plain", english, ru={"name": "Игра"})
+    assert read_set(folder).in_language("ru").about == "Flight and combat."
+    # A translation with a description makes the set of format 8 as well.
+    older = MINIMAL | {"format": 7, "language": "en"}
+    with pytest.raises(ValueError, match='panel.ru.json: .*description says "format": 8'):
+        read_set(write_set(tmp_path / "older", older, ru={"about": "Полёт и бой."}))
 
 
 def test_the_pause_key_came_with_its_own_format(tmp_path):

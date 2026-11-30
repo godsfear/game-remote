@@ -14,7 +14,7 @@
 
 ### Как добавить набор
 
-1. Соберите игру в редакторе Game Remote и проверьте кнопки в самой игре.
+1. Соберите игру в редакторе Game Remote и проверьте кнопки в самой игре. В поле «Описание» напишите строку-другую: для чего набор и что о нём надо знать до установки. Набор с описанием называет `"format": 8` и открывается версией 0.16.0 и новее.
 2. Нажмите «Экспортировать набор» и укажите язык подписей.
 3. Распакуйте zip в новую папку здесь. Имя папки — маленькие латинские буквы, цифры и `-`, например `sets/elite-dangerous`. Оно станет именем файла набора.
 4. По желанию добавьте переводы и файл `README.md` с пояснениями (см. ниже).
@@ -94,7 +94,7 @@ A set presses the keys the game has by default. If you changed them in the game,
 
 ### How to add a set
 
-1. Build the game in the editor of Game Remote and try the buttons in the game itself.
+1. Build the game in the editor of Game Remote and try the buttons in the game itself. In the field "Description" write a line or two: what the set is for and what to know before installing it. A set with a description says `"format": 8` and is read by version 0.16.0 and newer.
 2. Press "Export as a set" and say the language of the labels.
 3. Unpack the zip into a new folder here. Name the folder with small Latin letters, digits and `-`, for example `sets/elite-dangerous`. It becomes the name of the set's file.
 4. Add translations and a `README.md` with notes if you like (see below).

@@ -1,7 +1,8 @@
 {
-  "format": 7,
+  "format": 8,
   "language": "en",
   "name": "X4: Foundations",
+  "about": "Flight, menus and camera: eighteen buttons with the keys the game has by default. \"Sector map\" works when the map is open.",
   "window": "X4.exe",
   "columns": 2,
   "shape": "square",

@@ -5,7 +5,8 @@
 Три экрана по шесть кнопок: полёт, меню, камера.
 
 - Клавиши — раскладка игры по умолчанию для клавиатуры и мыши. Сверены с файлом `libraries/inputmap.xml` игры версии 9.00.
-- «Пауза» нажимает клавишу `Pause`. Программа умеет это с версии 0.15.0, поэтому набор называет формат 7 и открывается этой версией и новее.
+- «Пауза» нажимает клавишу `Pause`. Программа умеет это с версии 0.15.0.
+- У набора есть описание, поэтому он называет формат 8 и открывается версией 0.16.0 и новее.
 - Окно игры — `X4.exe`.
 - «Приблизить» и «Отдалить» — удержание: камера движется, пока палец на кнопке. Своей голосовой команды у них нет, но программа нажимает их и по подписи: «приблизить», «отдалить». Голосом это короткое нажатие, камера от него почти не сдвигается.
 - «Карта сектора» (`,`) работает, когда карта уже открыта.
@@ -21,7 +22,8 @@ X4: Foundations — игра компании Egosoft. Набор сделан �
 Three screens of six buttons: flight, menus, camera.
 
 - The keys are the game's defaults for keyboard and mouse, checked against the file `libraries/inputmap.xml` of version 9.00 of the game.
-- "Pause" presses the `Pause` key. The program does so since version 0.15.0, so the set says format 7 and is read by that version and newer.
+- "Pause" presses the `Pause` key. The program does so since version 0.15.0.
+- The set has a description, so it says format 8 and is read by version 0.16.0 and newer.
 - The window of the game is `X4.exe`.
 - "Zoom in" and "Zoom out" are held: the camera moves while the finger is on the button. They have no voice command of their own, but the program presses them by their labels too: "приблизить", "отдалить". By voice that is a short press, and it hardly moves the camera.
 - "Sector map" (`,`) works when the map is already open.

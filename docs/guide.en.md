@@ -187,6 +187,7 @@ An example, `panels\x4\panel.json`:
 | Field | What it means |
 | --- | --- |
 | `name` | The name of the panel, shown on the phone |
+| `about` | Optional. The description of the panel as a set, up to 200 characters: what the set is for and what to know before installing it. In the editor it is the field "Description". A file written by hand that has a description has to say `"format": 8` |
 | `columns` | The number of columns in portrait, from 1 to 8. 3 by default. Landscape fits twice as many |
 | `window` | Optional. The name of the exe of the game; the editor chooses it from the open windows. When it is set, presses are rejected while a window of another program is active, and the phone opens this panel by itself when the window of the game becomes active |
 | `format` | The number of the file's format. The program writes it itself, there is no need to change it. A file with a number larger than the program knows was made by a newer version: the program does not read it and asks to be updated |
@@ -225,7 +226,7 @@ The full list is in [`src/game_remote/input/keys.py`](../src/game_remote/input/k
 
 A set is a game in one zip file: its buttons, screens and pictures. It can be shared with another player, or it can carry a game to another PC.
 
-- **Export.** Choose the game and press "Export as a set" at the bottom of its card. The editor asks which language the labels of the game are in, and offers the language of its own interface. The browser saves a file named after the folder of the game, for example `star-citizen.zip`.
+- **Export.** Choose the game and, in the field "Description" at the bottom of its card, write a line or two: what the set is for and what to know before installing it. The description goes with the set, and whoever chooses the set sees it. Then press "Export as a set" under that field. The editor asks which language the labels of the game are in, and offers the language of its own interface. The browser saves a file named after the folder of the game, for example `star-citizen.zip`.
 - **Import.** Press "Import a set" under the list of games and choose the zip. The set becomes a new game; from then on it can be changed like your own. When a game of that name is there already, the editor asks whether to add the set next to it or to replace the game with it. A replaced game is not erased, it is moved to `%LOCALAPPDATA%\GameRemote\trash`; the set takes its place, so the phones keep showing the same game. A set made for a newer version of Game Remote is not imported: the editor asks to update the program. About a set with macros the editor asks first: it names the number of macros and the window they press their keys in.
 
 A set holds only names, pictures and shortcuts. Before you play, look in the editor at the keys the buttons of someone else's set press: in your game they may be set differently.
@@ -252,6 +253,7 @@ A translation is added to the zip by hand. Unpack the set: `panel.json` names th
 | Field | What it means |
 | --- | --- |
 | `name` | The name of the game. Optional |
+| `about` | The description of the set in this language. Optional: without it the description of `panel.json` stays. A set with this field has to be of format 8 |
 | `screens` | The names of all screens, in the same order as in `panel.json`. Optional |
 | `labels` | The labels of the buttons by their `id`. A button that is not here keeps its label of `panel.json` |
 | `voice`, `voice_on`, `voice_off`, `reply`, `reply_off` | The voice commands and the answers of the buttons in this language, by their `id`: `"voice": { "landing-gear": "шасси" }`. `voice_on` and `voice_off` are the one-way commands of a toggle: to turn it on, and off. A command and an answer are said in their own language, so they are not taken from `panel.json`: a button that is not here is pressed by its label in this language, and answers with it. Only a toggle has `voice_on`, `voice_off` and `reply_off`. A set with these fields has to be of format 5, and one with `voice_on` or `voice_off` of format 6 |

@@ -56,7 +56,8 @@ PANEL_FILE = "panel.json"
 #   6  a toggle is told by voice what to be: its "voice_on" and "voice_off"
 #   7  the key "Pause". The keys the program presses belong to the format,
 #      like the signs: a new one is a new number.
-FORMAT = 7
+#   8  what a set is for: the "about" of the panel
+FORMAT = 8
 # The keys that came after format 1, each with the format it came with.
 NEW_KEYS = {"Pause": 7}
 # The ready-made panel a new user starts with: Star Citizen with the keys the
@@ -88,6 +89,8 @@ MAX_SPAN = 4
 # How long the voice command of a button and one of its answers may be.
 MAX_VOICE = 120
 MAX_REPLY = 200
+# How long the description of a panel may be.
+MAX_ABOUT = 200
 # A macro: how many steps, how long one of them holds its keys or waits, and
 # how long the whole of it may take.
 MAX_STEPS = 20
@@ -149,6 +152,13 @@ def image_extension(data: bytes) -> str | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp"
     return None
+
+
+def one_paragraph(text: str | None) -> str | None:
+    """A description as it is kept: one paragraph, without the breaks of
+    lines and the spaces around that a hand or a field of a page left in it.
+    However it came, from a file, a set or the editor, it is read the same."""
+    return None if text is None else " ".join(text.split())
 
 
 class Step(BaseModel):
@@ -284,11 +294,14 @@ class Panel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Every format this program reads; FORMAT is the newest of them.
-    format: Literal[1, 2, 3, 4, 5, 6, 7] = 1
+    format: Literal[1, 2, 3, 4, 5, 6, 7, 8] = 1
     # Only in a panel that is shared as a set (see PanelSet): the language its
     # texts are in, e.g. "en". A panel in the user's own folder does not carry it.
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     name: str = Field(min_length=1, max_length=60)
+    # A line or two about the panel as a set: what it is for and what to know
+    # before it is installed. Shown where a set is chosen.
+    about: str | None = Field(default=None, max_length=MAX_ABOUT)
     columns: int = Field(default=3, ge=1, le=8)
     # Optional exe name of the game, e.g. "X4.exe". When set, presses are
     # rejected unless that program has focus.
@@ -314,6 +327,11 @@ class Panel(BaseModel):
         default_factory=list, max_length=MAX_SCREENS
     )
     buttons: list[Button] = Field(default_factory=list, max_length=200)
+
+    @field_validator("about")
+    @classmethod
+    def _a_description_of_one_paragraph(cls, value: str | None) -> str | None:
+        return one_paragraph(value)
 
     @model_validator(mode="after")
     def _unique_button_ids(self) -> Panel:
@@ -349,6 +367,8 @@ class Panel(BaseModel):
     def _format_of_fields(self) -> int:
         """The first format that holds the fields of this panel, whatever keys it presses."""
         # A field that is there and empty is a field all the same.
+        if self.about is not None:
+            return 8
         if any((b.voice_on, b.voice_off) != (None, None) for b in self.buttons):
             return 6
         if any((b.voice, b.reply, b.reply_off) != (None, None, None) for b in self.buttons):
@@ -467,6 +487,7 @@ def parse_panel(data: object) -> Panel:
             5: "a voice command or a reply",
             6: "a command that turns on or off",
             7: "the Pause key",
+            8: "a description",
         }[needs]
         raise ValueError(f'a panel with {what} says "format": {needs}')
     return panel
@@ -505,6 +526,8 @@ class Translation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
+    # The description of the set in this language.
+    about: str | None = Field(default=None, max_length=MAX_ABOUT)
     # Every screen of the panel, in the panel's order.
     screens: list[Annotated[str, Field(min_length=1, max_length=24)]] | None = None
     # Button id -> label. A button that is not listed keeps the label it has.
@@ -517,6 +540,11 @@ class Translation(BaseModel):
     voice_off: dict[str, Annotated[str, Field(max_length=MAX_VOICE)]] = Field(default_factory=dict)
     reply: dict[str, Annotated[str, Field(max_length=MAX_REPLY)]] = Field(default_factory=dict)
     reply_off: dict[str, Annotated[str, Field(max_length=MAX_REPLY)]] = Field(default_factory=dict)
+
+    @field_validator("about")
+    @classmethod
+    def _a_description_of_one_paragraph(cls, value: str | None) -> str | None:
+        return one_paragraph(value)
 
     @field_validator("voice", "voice_on", "voice_off")
     @classmethod
@@ -556,6 +584,8 @@ class PanelSet:
                     update={
                         "language": None,
                         "name": texts.name or self.panel.name,
+                        # A description in another language says more than none.
+                        "about": texts.about or self.panel.about,
                         "screens": texts.screens or self.panel.screens,
                         "buttons": [
                             button.model_copy(
@@ -622,6 +652,8 @@ def read_set(folder: Path) -> PanelSet:
             raise ValueError(
                 f'{path.name}: a set with commands that turn on or off says "format": 6'
             )
+        if texts.about is not None and panel.format < 8:
+            raise ValueError(f'{path.name}: a set with a description says "format": 8')
         translations[match[1]] = texts
     return PanelSet(folder, panel, translations)
 
