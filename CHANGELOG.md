@@ -1,5 +1,31 @@
 # Изменения / Changelog
 
+## 0.16.0
+
+Готовые наборы ставятся прямо из редактора.
+
+- **Каталог наборов.** Под списком игр появилась кнопка «Каталог наборов». Она открывает окно со списком: обложка, название, описание, языки, число кнопок и размер каждого набора. «Поставить» скачивает набор и делает из него игру; вопросы те же, что при импорте файла, — заменить одноимённую игру или добавить рядом, разрешить ли макросы. Сейчас в каталоге два набора: Star Citizen и X4: Foundations.
+- **Что видно до установки.** У набора с макросами сказано, сколько их и в каком окне они нажимают клавиши. Набор, которому нужна более новая версия программы, называет её вместо кнопки. Если игра с таким названием уже есть, список говорит об этом заранее.
+- **Описание набора.** Внизу блока «Игра», над кнопкой «Экспортировать набор», есть поле «Описание»: строка-другая о том, для чего набор и что о нём надо знать до установки. Описание уходит вместе с набором, и его видит тот, кто набор выбирает.
+- **Что уходит в интернет.** За каталогом программа обращается к GitHub только по двум нажатиям: когда вы открываете окно каталога и когда нажимаете «Поставить». В запросах нет ничего о вас или вашем ПК. Скачанный набор принимается, только если он байт в байт тот, что назван в списке, и проходит ту же проверку, что файл, выбранный руками. Сама программа по-прежнему спрашивает у GitHub только номер последней версии.
+- **Если каталог не открылся.** Окно говорит, в чём дело: GitHub не ответил или каталог как раз обновляется, — и даёт ссылку на [страницу наборов](https://github.com/godsfear/game-remote/releases/tag/panel-sets). Прежний путь остаётся: скачать zip и нажать «Импортировать набор».
+
+Описание хранится в файле панели, и его формат стал восьмым. Панели и наборы прежних версий читаются как раньше. Набор с описанием прежние версии не откроют и попросят обновить программу; у наборов каталога описание есть, поэтому оба они теперь требуют версию 0.16.0. Эта версия записывает восьмой формат в каждую панель, которую сохраняет. Панель Star Citizen, поставленную прежней версией, программа не меняет.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+Ready-made sets are installed right from the editor.
+
+- **The catalogue of sets.** Under the list of games there is the button "Catalogue of sets". It opens a window with the list: the cover, the name, the description, the languages, the number of buttons and the size of every set. "Install" downloads a set and makes a game of it, with the same questions as an import of a file: whether to replace a game of the same name or to add the set next to it, and whether its macros are welcome. For now the catalogue has two sets, Star Citizen and X4: Foundations.
+- **What is seen before a set is installed.** A set with macros says how many they are and in which window they press keys. A set that needs a newer version of the program names it in place of the button. When a game of that name is on the PC already, the list says so beforehand.
+- **The description of a set.** At the bottom of the block "Game", above the button "Export as a set", there is the field "Description": a line or two about what the set is for and what to know before installing it. The description goes with the set, and whoever chooses the set sees it.
+- **What goes to the internet.** For the catalogue the program goes to GitHub only on two presses: when you open the window of the catalogue and when you press "Install". The requests say nothing about you or your PC. A downloaded set is taken only when it is, byte for byte, the one the list names, and it passes the same check as a file chosen by hand. By itself the program still asks GitHub only for the number of the latest version.
+- **When the catalogue does not open.** The window says why: GitHub did not answer, or the catalogue is just being updated; and it links to the [page of sets](https://github.com/godsfear/game-remote/releases/tag/panel-sets). The way as before stays: download a zip and press "Import a set".
+
+The description is kept in the file of a panel, and its format is now the eighth. Panels and sets of earlier versions are read as before. A set with a description is not opened by earlier versions, which ask to update the program; the sets of the catalogue have one, so both of them need version 0.16.0 now. This version writes the eighth format into every panel it saves. A Star Citizen panel installed by an earlier version is not changed.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.15.0
 
 Программа нажимает клавишу `Pause`, а в каталоге появился набор для X4: Foundations.
