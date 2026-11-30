@@ -68,6 +68,11 @@ class NewerList(ValueError):
     """The list is of a newer program: this one is to be updated."""
 
 
+class NoCatalogue(OSError):
+    """Test mode has no folder of the catalogue: nothing was asked of GitHub,
+    so it is not GitHub that did not answer."""
+
+
 class Changed(ValueError):
     """The zip of a set is not the one the list names. While the catalogue
     is being updated the list and the zips differ for a minute, so this is

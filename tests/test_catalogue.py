@@ -243,11 +243,18 @@ def test_a_catalogue_that_cannot_be_read_says_why(client, shelf, state, built, l
     assert set(state.store.panels) == before
 
 
-def test_in_test_mode_the_catalogue_is_a_folder_of_the_data(state, built, tmp_path):
+def test_in_test_mode_the_catalogue_is_a_folder_of_the_data(state, client, built, tmp_path):
     """Test mode stays on the PC: nothing is asked outside it."""
     with pytest.raises(OSError):
         state.download("sets.json", 100)
+    # The page is told so, and does not blame GitHub, which was not asked.
+    reply = client.post("/api/catalogue", headers=ORIGIN)
+    assert (reply.status_code, reply.json()) == (502, {"error": "test_mode"})
     (tmp_path / "catalogue").mkdir()
     (tmp_path / "catalogue" / "sets.json").write_bytes(built["sets.json"])
     assert state.download("sets.json", 9) == built["sets.json"][:10]
     assert fetch_list(state.download).sets[0].name == "star-citizen"
+    # A folder without a file in it is a catalogue that does not answer.
+    (tmp_path / "catalogue" / "sets.json").unlink()
+    reply = client.post("/api/catalogue", headers=ORIGIN)
+    assert (reply.status_code, reply.json()) == (502, {"error": "offline"})

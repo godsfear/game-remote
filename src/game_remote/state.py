@@ -119,6 +119,8 @@ def _local_catalogue(folder: Path) -> catalogue.Download:
     folder there is none, as when GitHub does not answer."""
 
     def download(name: str, limit: int) -> bytes:
+        if not folder.is_dir():
+            raise catalogue.NoCatalogue(f"there is no folder {folder.name} in the data")
         with (folder / name).open("rb") as file:
             return file.read(limit + 1)
 

@@ -23,6 +23,7 @@ from game_remote.catalogue import (
     Changed,
     ListedSet,
     NewerList,
+    NoCatalogue,
     fetch_list,
     fetch_set,
 )
@@ -397,6 +398,8 @@ def create_editor_app(state: AppState) -> FastAPI:
         except ValueError as exc:
             log.warning("The list of sets could not be read: %s", exc)
             return JSONResponse({"error": "bad_list"}, status_code=502)
+        except NoCatalogue:
+            return JSONResponse({"error": "test_mode"}, status_code=502)
         except OSError as exc:
             log.info("The catalogue of sets did not answer: %s", exc)
             return JSONResponse({"error": "offline"}, status_code=502)

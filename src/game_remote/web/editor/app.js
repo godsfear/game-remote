@@ -18,7 +18,9 @@ const COLORS = ['#2b5fd9', '#7a4fd1', '#2f9e62', '#1f8a8a', '#c9822b', '#c44f6a'
 const el = Object.fromEntries([
   'save-state', 'fake', 'offline', 'game-list', 'panel-errors', 'add-game', 'connect', 'phones',
   'show-qr', 'connect-body', 'qr', 'no-address', 'address', 'address-row', 'no-game', 'game-card',
-  'game-name', 'game-about', 'columns', 'columns-less', 'columns-more', 'delete-game', 'buttons-card',
+  'game-name', 'game-about', 'open-catalogue', 'catalogue-dialog', 'catalogue-state',
+  'catalogue-list', 'catalogue-page', 'catalogue-close', 'columns', 'columns-less',
+  'columns-more', 'delete-game', 'buttons-card',
   'button-list', 'add-button', 'button-card', 'button-label', 'combo', 'record', 'combo-error',
   'manual', 'manual-key', 'button-type', 'type-hint', 'colors', 'duplicate-button',
   'delete-button', 'preview-card', 'rotate', 'phone', 'phone-name', 'preview', 'preview-empty',
@@ -382,24 +384,39 @@ function wantedLanguages() {
 
 // The set becomes a game, in the first of these languages the set has. When a
 // game of that name is on the PC already, the PC changes nothing and says so:
-// the page asks, and the answer sends the same file again (see the wiring).
+// the page asks, and the answer sends the same set again (see the wiring).
 // A set with macros is asked about in the same way, before that.
 let importAnswers = { sameName: 'ask', macros: 'ask' };
+// What is being imported: a file the user chose, or a set of the catalogue.
+// ``send`` gives it to the PC with the answers; ``busy`` shows that it is on its way.
+let importing = null;
+
+// What the PC says when the catalogue gave nothing, in the words of the page.
+const CATALOGUE_PROBLEMS = {
+  offline: 'editor.catalogueOffline',
+  test_mode: 'editor.catalogueTestMode',
+  bad_list: 'editor.catalogueBad',
+  newer_list: 'editor.catalogueNewer',
+  changed: 'editor.catalogueChanged',
+  unknown_set: 'editor.catalogueChanged', // it left the catalogue since the list was shown
+};
 
 async function importSet(answers = {}) {
-  const [file] = el['set-file'].files;
-  if (!file) return;
+  if (!importing) return;
   importAnswers = { ...importAnswers, ...answers };
-  await save();
   const query = `languages=${wantedLanguages().join(',')}&same_name=${importAnswers.sameName}`
     + `&macros=${importAnswers.macros}`;
-  const response = await fetch(`/api/sets?${query}`, {
-    method: 'POST',
-    body: file,
-    headers: { 'Content-Type': 'application/zip' },
-  });
+  let response;
   let data = null;
-  try { data = await response.json(); } catch { /* no body */ }
+  // At once, before anything is waited for: a second click finds the button off.
+  importing.busy(true);
+  try {
+    await save();
+    response = await importing.send(query);
+    try { data = await response.json(); } catch { /* no body */ }
+  } finally {
+    importing.busy(false);
+  }
   if (response.status === 409 && data?.error === 'macros') {
     const text = data.window ? 'editor.macrosAsk' : 'editor.macrosAskNoWindow';
     el['macros-text'].textContent = t(text, { count: data.count, window: data.window });
@@ -414,7 +431,9 @@ async function importSet(answers = {}) {
     return;
   }
   if (data?.error === 'newer_version') throw new Error(t('editor.newerSet'));
+  if (CATALOGUE_PROBLEMS[data?.error]) throw new Error(t(CATALOGUE_PROBLEMS[data.error]));
   if (!response.ok) throw new Error(`${t('editor.importError')} ${data?.error || response.status}`);
+  if (el['catalogue-dialog'].open) el['catalogue-dialog'].close();
   dirty.delete(data.id); // a game that was replaced is what the set says now
   currentId = data.id;
   selectedId = null;
@@ -422,6 +441,99 @@ async function importSet(answers = {}) {
   store.set(PANEL_STORE, currentId);
   takePanels(data);
   if (!dirty.size) setSaveState('saved'); // else the reason of the failed save stays
+}
+
+// ---- the catalogue of sets -----------------------------------------------
+// The PC asks GitHub for the list when the window is opened, and for a set
+// when its button is pressed: never by itself.
+
+let catalogueSets = [];
+
+function catalogueSays(text, problem = false) {
+  el['catalogue-state'].textContent = text;
+  el['catalogue-state'].className = problem ? 'error-text' : 'hint';
+  el['catalogue-state'].hidden = !text;
+}
+
+// The texts of a set in the language the PC would install it in.
+function setTexts(one) {
+  const code = [...wantedLanguages(), 'en', one.language].find((language) => one.texts[language]);
+  return one.texts[code];
+}
+
+function installFromCatalogue(one, name) {
+  importAnswers = { sameName: 'ask', macros: 'ask' }; // another set: nothing is answered yet
+  let pressed = null;
+  importing = {
+    // The sum of the set that is shown here: the PC installs that one or none.
+    send: (query) => fetch(`/api/catalogue/${one.name}?sha256=${one.sha256}&${query}`, { method: 'POST' }),
+    busy: (on) => {
+      const buttons = [...el['catalogue-list'].querySelectorAll('button')];
+      // A button that is turned off loses the focus of the keyboard, so the
+      // one that was pressed gets it back when it is turned on again.
+      if (on) pressed = buttons.find((button) => button === document.activeElement) || pressed;
+      for (const button of buttons) button.disabled = on;
+      catalogueSays(on ? t('editor.catalogueInstalling', { name }) : '');
+      if (!on && pressed?.isConnected) pressed.focus();
+    },
+  };
+  return importSet();
+}
+
+function renderCatalogue() {
+  el['catalogue-list'].replaceChildren(...catalogueSets.map((one) => {
+    const texts = setTexts(one);
+    // What comes from the internet is shown as text and as a picture, nothing else.
+    const cover = node(one.cover ? 'img' : 'span', 'cover');
+    if (one.cover) {
+      cover.src = one.cover;
+      cover.alt = '';
+    }
+    const about = node('div');
+    const languages = [one.language, ...Object.keys(one.texts).filter((code) => code !== one.language)];
+    about.append(node('strong', '', texts.name), node('p', '', texts.about), node('p', 'hint', t(
+      'editor.catalogueMeta',
+      { languages: languages.join(', ').toUpperCase(), buttons: one.buttons, size: Math.ceil(one.size / 1024) },
+    )));
+    if (one.macros) {
+      about.append(node('p', 'hint warning', t('editor.catalogueMacros', { count: one.macros, window: one.window })));
+    }
+    // As the PC tells a game of the same name: whatever the case of the letters.
+    const called = (name) => name.trim().toLowerCase();
+    if (panels.some((panel) => called(panel.name) === called(texts.name))) {
+      about.append(node('p', 'hint', t('editor.catalogueHere')));
+    }
+    let action;
+    if (one.readable) {
+      action = node('button', '', t('editor.catalogueInstall'));
+      action.type = 'button';
+      action.addEventListener('click', reportImport(() => installFromCatalogue(one, texts.name)));
+    } else {
+      action = node('p', 'hint warning needs', t('editor.catalogueNeeds', { version: one.needs }));
+    }
+    const item = node('li');
+    item.dataset.set = one.name;
+    item.append(cover, about, action);
+    return item;
+  }));
+}
+
+async function openCatalogue() {
+  catalogueSets = [];
+  renderCatalogue();
+  el['catalogue-page'].hidden = true;
+  catalogueSays(t('editor.catalogueAsking'));
+  if (!el['catalogue-dialog'].open) el['catalogue-dialog'].showModal();
+  try {
+    catalogueSets = (await api('/api/catalogue', { method: 'POST' })).sets;
+  } catch (error) {
+    const reason = CATALOGUE_PROBLEMS[error.message];
+    catalogueSays(reason ? t(reason) : error.message, true);
+    el['catalogue-page'].hidden = false; // the way through a file stays
+    return;
+  }
+  catalogueSays(catalogueSets.length ? '' : t('editor.catalogueEmpty'));
+  renderCatalogue();
 }
 
 function fillGameForm() {
@@ -1531,6 +1643,19 @@ function report(action) {
   });
 }
 
+// An import that failed says so where the user looks: in the window of the
+// catalogue while it is open, else where a save says how it went.
+function reportImport(action) {
+  return (...args) => Promise.resolve(action(...args)).catch((error) => {
+    if (el['catalogue-dialog'].open) {
+      catalogueSays(error.message, true);
+      return;
+    }
+    el['save-state'].className = 'error';
+    el['save-state'].textContent = error.message;
+  });
+}
+
 el['add-game'].addEventListener('click', report(addGame));
 el['delete-game'].addEventListener('click', report(deleteGame));
 el['export-set'].addEventListener('click', askExportLanguage);
@@ -1539,15 +1664,27 @@ el['import-set'].addEventListener('click', () => {
   el['set-file'].value = '';
   el['set-file'].click();
 });
-el['set-file'].addEventListener('change', report(() => {
+el['set-file'].addEventListener('change', reportImport(() => {
+  const [file] = el['set-file'].files;
+  if (!file) return null;
   importAnswers = { sameName: 'ask', macros: 'ask' }; // a new file: nothing is answered yet
+  importing = {
+    send: (query) => fetch(`/api/sets?${query}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/zip' },
+    }),
+    busy: () => {},
+  };
   return importSet();
 }));
-el['same-dialog'].addEventListener('close', report(() => {
+el['open-catalogue'].addEventListener('click', report(openCatalogue));
+el['catalogue-close'].addEventListener('click', () => el['catalogue-dialog'].close());
+el['same-dialog'].addEventListener('close', reportImport(() => {
   const answer = el['same-dialog'].returnValue;
   return answer === 'add' || answer === 'replace' ? importSet({ sameName: answer }) : null;
 }));
-el['macros-dialog'].addEventListener('close', report(() => (
+el['macros-dialog'].addEventListener('close', reportImport(() => (
   el['macros-dialog'].returnValue === 'allow' ? importSet({ macros: 'allow' }) : null
 )));
 el['game-name'].addEventListener('input', () => {

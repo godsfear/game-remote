@@ -1775,6 +1775,88 @@ async function main() {
   desk.off('download', noteExport);
   desk.off('response', noteSave);
 
+  // ---- the catalogue of sets -------------------------------------------------
+  // In test mode the catalogue is a folder of the data: nothing is asked of GitHub.
+  await desk.click('#open-catalogue');
+  await desk.waitForSelector('#catalogue-dialog[open]');
+  ok('without a catalogue the window says that test mode has none, and where the sets are',
+    await until(async () => (
+      (await desk.locator('#catalogue-state').textContent()).startsWith('В тестовом режиме')
+      && await desk.locator('#catalogue-page a').isVisible()
+      && (await desk.locator('#catalogue-list li').count()) === 0
+    )));
+  await desk.click('#catalogue-close');
+  const buildSets = path.join(__dirname, '..', '..', 'tools', 'build_sets.py');
+  execFileSync(python, [buildSets, path.join(dataDir, 'catalogue')]);
+  const gamesBeforeCatalogue = (await games()).length;
+  await desk.click('#open-catalogue');
+  await desk.waitForSelector('#catalogue-list li');
+  const x4 = desk.locator('#catalogue-list li[data-set="x4-foundations"]');
+  ok('the catalogue shows its sets with their covers and descriptions',
+    (await desk.locator('#catalogue-list li').count()) === 2
+    && (await x4.locator('strong').textContent()) === 'X4: Foundations'
+    && (await x4.textContent()).includes('«Карта сектора» работает при открытой карте')
+    && (await x4.textContent()).includes('EN, RU · кнопок: 18')
+    && await x4.locator('img.cover').evaluate((img) => img.complete && img.naturalWidth > 0));
+  ok('a list that came says nothing else',
+    await desk.locator('#catalogue-state').isHidden() && await desk.locator('#catalogue-page').isHidden());
+  await shot(desk, 'pc-catalogue');
+  // Two clicks in a row: the second finds the button off, and one game is made.
+  await x4.locator('button').dblclick();
+  ok('a set of the catalogue becomes a game, and the window closes', await until(async () => (
+    (await games()).length === gamesBeforeCatalogue + 1
+    && await desk.locator('#catalogue-dialog').evaluate((dialog) => !dialog.open)
+    && (await desk.locator('#game-name').inputValue()) === 'X4: Foundations'
+  )));
+  await sleep(500);
+  ok('a second click on the button does not install the set once more',
+    (await games()).length === gamesBeforeCatalogue + 1
+    && await desk.locator('#same-dialog').evaluate((dialog) => !dialog.open));
+  ok('its description came with it',
+    (await desk.locator('#game-about').inputValue()).startsWith('Полёт, меню и камера'));
+  // The same questions as for a file.
+  await desk.click('#open-catalogue');
+  await desk.waitForSelector('#catalogue-list li');
+  ok('a set whose game is here already says so',
+    (await x4.textContent()).includes('Игра с таким названием уже есть'));
+  await x4.locator('button').click();
+  await desk.waitForSelector('#same-dialog[open]');
+  await desk.click('#same-add');
+  ok('and the answer installs it next to the game', await until(async () => (
+    (await games()).length === gamesBeforeCatalogue + 2
+    && await desk.locator('#catalogue-dialog').evaluate((dialog) => !dialog.open)
+  )));
+  // A zip that is not the one the list names is refused, and the window says why.
+  await desk.click('#open-catalogue');
+  await desk.waitForSelector('#catalogue-list li');
+  fs.appendFileSync(path.join(dataDir, 'catalogue', 'x4-foundations.zip'), 'x');
+  await x4.locator('button').click();
+  ok('a set that is not what the list says is refused in the window', await until(async () => (
+    (await desk.locator('#catalogue-state').textContent()).startsWith('Каталог сейчас обновляется')
+  )) && (await games()).length === gamesBeforeCatalogue + 2
+    && await x4.locator('button').isEnabled());
+  ok('and the button that was pressed keeps the focus of the keyboard',
+    await x4.locator('button').evaluate((button) => button === document.activeElement));
+  await desk.click('#catalogue-close');
+  // A set this program cannot read, and one with macros: said before anything is downloaded.
+  const listFile = path.join(dataDir, 'catalogue', 'sets.json');
+  const listed = JSON.parse(fs.readFileSync(listFile, 'utf8'));
+  Object.assign(listed.sets.find((one) => one.name === 'x4-foundations'), { format: 99, needs: '9.0.0' });
+  Object.assign(listed.sets.find((one) => one.name === 'star-citizen'), { macros: 2, window: 'StarCitizen.exe' });
+  fs.writeFileSync(listFile, JSON.stringify(listed));
+  await desk.click('#open-catalogue');
+  await desk.waitForSelector('#catalogue-list li');
+  ok('a set of a newer program names the version it needs and has no button',
+    (await x4.textContent()).includes('Нужен Game Remote 9.0.0 или новее')
+    && (await x4.locator('button').count()) === 0);
+  const star = desk.locator('#catalogue-list li[data-set="star-citizen"]');
+  ok('a set with macros says how many they are and in which window they press keys',
+    (await star.textContent()).includes('Макросов: 2')
+    && (await star.textContent()).includes('StarCitizen.exe')
+    && (await star.locator('button').count()) === 1);
+  await shot(desk, 'pc-catalogue-newer');
+  await desk.click('#catalogue-close');
+
   for (const game of (await games()).filter((candidate) => candidate.id !== original.id)) {
     await desk.click(`#game-list button[data-panel="${game.id}"]`);
     await desk.click('#delete-game');

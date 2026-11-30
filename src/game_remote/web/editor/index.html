@@ -30,6 +30,7 @@
         <ul id="panel-errors"></ul>
         <button id="add-game" type="button" data-i18n="editor.addGame"></button>
         <button id="import-set" type="button" class="quiet" data-i18n="editor.importSet"></button>
+        <button id="open-catalogue" type="button" class="quiet" data-i18n="editor.catalogue"></button>
       </section>
       <section id="connect">
         <h2 data-i18n="editor.connect"></h2>
@@ -361,6 +362,19 @@
         <button value="cancel" class="quiet" formnovalidate data-i18n="editor.cancel"></button>
       </div>
     </form>
+  </dialog>
+  <!-- The sets of the catalogue. The PC asks GitHub for them when this is opened. -->
+  <dialog id="catalogue-dialog" aria-labelledby="catalogue-title">
+    <h2 id="catalogue-title" data-i18n="editor.catalogue"></h2>
+    <p id="catalogue-state" class="hint" role="status" hidden></p>
+    <ul id="catalogue-list"></ul>
+    <p id="catalogue-page" class="hint" hidden>
+      <span data-i18n="editor.catalogueByHand"></span>
+      <a href="https://github.com/godsfear/game-remote/releases/tag/panel-sets" target="_blank" rel="noopener" data-i18n="editor.cataloguePage"></a>
+    </p>
+    <div class="row">
+      <button id="catalogue-close" type="button" class="quiet" data-i18n="editor.close"></button>
+    </div>
   </dialog>
   <!-- The signs that ship with the program: one of them goes onto the button. -->
   <dialog id="sign-dialog" aria-labelledby="sign-title">
