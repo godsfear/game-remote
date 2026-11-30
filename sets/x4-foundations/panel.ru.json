@@ -1,0 +1,41 @@
+{
+  "screens": ["Полёт", "Меню", "Камера"],
+  "labels": {
+    "map": "Карта",
+    "travel-mode": "Маршевый режим",
+    "autopilot": "Автопилот",
+    "dock": "Стыковка",
+    "scan-mode": "Ближний сканер",
+    "long-range-scan": "Дальний сканер",
+    "property": "Владения",
+    "missions": "Миссии",
+    "player-info": "Информация об игроке",
+    "my-ship": "Мой корабль",
+    "pause": "Пауза",
+    "sector-map": "Карта сектора",
+    "cockpit": "Кабина",
+    "external-view": "Мой корабль снаружи",
+    "target-view": "Вид на цель",
+    "static-camera": "Статичная камера",
+    "zoom-in": "Приблизить",
+    "zoom-out": "Отдалить"
+  },
+  "voice": {
+    "map": "карта",
+    "travel-mode": "режим круиза;круиз",
+    "autopilot": "автопилот",
+    "dock": "стыковка",
+    "scan-mode": "режим сканирования",
+    "long-range-scan": "дальний сканер",
+    "property": "владения",
+    "missions": "миссии;задания",
+    "player-info": "инвентарь",
+    "my-ship": "мой корабль",
+    "pause": "пауза",
+    "sector-map": "карта сектора",
+    "cockpit": "кабина",
+    "external-view": "вид снаружи",
+    "target-view": "вид на цель",
+    "static-camera": "неподвижная камера"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "format": 7,
+  "language": "en",
+  "name": "X4: Foundations",
+  "window": "X4.exe",
+  "columns": 2,
+  "shape": "square",
+  "cover": "cover.jpg",
+  "background": "background.jpg",
+  "tile": "tile.jpg",
+  "sign_color": "#dcecff",
+  "sign_glow": "#ffb23e",
+  "screens": ["Flight", "Menus", "Camera"],
+  "buttons": [
+    { "id": "map", "label": "Map", "keys": "KeyM", "sign": "map" },
+    { "id": "travel-mode", "label": "Travel mode", "keys": "ShiftLeft+Digit1", "sign": "rocket-launch" },
+    { "id": "autopilot", "label": "Autopilot", "keys": "ShiftLeft+KeyA", "sign": "robot" },
+    { "id": "dock", "label": "Dock", "keys": "ShiftLeft+KeyD", "sign": "space-station" },
+    { "id": "scan-mode", "label": "Scan mode", "keys": "ShiftLeft+Digit2", "sign": "line-scan" },
+    { "id": "long-range-scan", "label": "Long-range scan", "keys": "ShiftLeft+Digit3", "sign": "radar" },
+
+    { "id": "property", "label": "Property", "keys": "ShiftLeft+KeyP", "sign": "home", "screen": 1 },
+    { "id": "missions", "label": "Missions", "keys": "ShiftLeft+KeyM", "sign": "flag", "screen": 1 },
+    { "id": "player-info", "label": "Player info", "keys": "ShiftLeft+KeyI", "sign": "account", "screen": 1 },
+    { "id": "my-ship", "label": "My ship", "keys": "ShiftLeft+Enter", "sign": "information", "screen": 1 },
+    { "id": "pause", "label": "Pause", "keys": "Pause", "sign": "pause", "screen": 1 },
+    { "id": "sector-map", "label": "Sector map", "keys": "Comma", "sign": "map-marker", "screen": 1 },
+
+    { "id": "cockpit", "label": "Cockpit", "keys": "F1", "sign": "view-dashboard", "screen": 2 },
+    { "id": "external-view", "label": "External view", "keys": "F2", "sign": "rotate-orbit", "screen": 2 },
+    { "id": "target-view", "label": "Target view", "keys": "F3", "sign": "crosshairs", "screen": 2 },
+    { "id": "static-camera", "label": "Static camera", "keys": "F4", "sign": "cctv", "screen": 2 },
+    { "id": "zoom-in", "label": "Zoom in", "keys": "NumpadAdd", "type": "hold", "sign": "magnify-plus", "screen": 2 },
+    { "id": "zoom-out", "label": "Zoom out", "keys": "NumpadSubtract", "type": "hold", "sign": "magnify-minus", "screen": 2 }
+  ]
+}
