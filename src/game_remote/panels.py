@@ -54,7 +54,11 @@ PANEL_FILE = "panel.json"
 #   5  a button is pressed by voice: its "voice", and what the program
 #      answers, its "reply" and "reply_off"
 #   6  a toggle is told by voice what to be: its "voice_on" and "voice_off"
-FORMAT = 6
+#   7  the key "Pause". The keys the program presses belong to the format,
+#      like the signs: a new one is a new number.
+FORMAT = 7
+# The keys that came after format 1, each with the format it came with.
+NEW_KEYS = {"Pause": 7}
 # The ready-made panel a new user starts with: Star Citizen with the keys the
 # game has by default. It ships with the program as a set, in ``samples``.
 SAMPLE_ID = "star-citizen"
@@ -280,7 +284,7 @@ class Panel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Every format this program reads; FORMAT is the newest of them.
-    format: Literal[1, 2, 3, 4, 5, 6] = 1
+    format: Literal[1, 2, 3, 4, 5, 6, 7] = 1
     # Only in a panel that is shared as a set (see PanelSet): the language its
     # texts are in, e.g. "en". A panel in the user's own folder does not carry it.
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
@@ -337,6 +341,13 @@ class Panel(BaseModel):
 
     def needs_format(self) -> int:
         """The first format that holds what this panel has."""
+        pressed = [b.keys or "" for b in self.buttons]
+        pressed += [step.keys for b in self.buttons for step in b.steps]
+        keys = {key for combo in pressed for key in combo.split("+")}
+        return max([self._format_of_fields(), *(NEW_KEYS.get(key, 1) for key in keys)])
+
+    def _format_of_fields(self) -> int:
+        """The first format that holds the fields of this panel, whatever keys it presses."""
         # A field that is there and empty is a field all the same.
         if any((b.voice_on, b.voice_off) != (None, None) for b in self.buttons):
             return 6
@@ -455,6 +466,7 @@ def parse_panel(data: object) -> Panel:
             4: "a button of more than one cell",
             5: "a voice command or a reply",
             6: "a command that turns on or off",
+            7: "the Pause key",
         }[needs]
         raise ValueError(f'a panel with {what} says "format": {needs}')
     return panel

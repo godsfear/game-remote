@@ -71,6 +71,7 @@ PRESSED_AS = {
     "rshift": "ShiftRight",
     "caps": "CapsLock",
     "scroll": "ScrollLock",
+    "pause": "Pause",
 }
 # The states in which a command can be said.
 HEARS = ("ready", "listening")

@@ -902,6 +902,8 @@ async function main() {
   await desk.selectOption('#manual-key', 'F5');
   await saved();
   ok('a shortcut can be chosen by hand', (await stored('game')).buttons[1].keys === 'ControlLeft+ShiftLeft+F5');
+  ok('the Pause key is among the keys to choose from',
+    (await desk.locator('#manual-key option[value="Pause"]').count()) === 1);
 
   await desk.click('#window-choose');
   ok('open windows are offered for the game', await until(async () => (await desk.locator('#window-list button').count()) === 2));
@@ -1303,7 +1305,7 @@ async function main() {
   ok('the command and the answers of a button are saved as they are written', await until(() => (
     voiced().voice === '[открыть;]карта' && voiced().reply === 'Карта открыта;Открываю карту'
   )));
-  ok('and the file says the format that has the voice', fileOfGame().format === 6);
+  ok('and the file says the format of this program', fileOfGame().format === 7);
   ok('a command that is written right has nothing said against it',
     await desk.locator('#voice-error').isHidden() && (await desk.locator('#voice-advice li').count()) === 0);
   await desk.fill('#voice-command', '[открыть карта');

@@ -18,6 +18,7 @@ from conftest import wait_for
 
 from game_remote import listening
 from game_remote.input import Combo
+from game_remote.input.keys import SCAN_CODES
 from game_remote.input.windows import ForegroundInfo
 from game_remote.listening import BLOCK, Engine, Listener, Model, Voice, fetch_model, loudness
 from game_remote.saying import language_of, marked, outputs, voice_for, write_sound
@@ -683,6 +684,13 @@ def test_a_key_the_program_holds_itself_is_not_the_user_talking(state, monkeypat
     assert not talking("rctrl") and talking("ralt") and talking("mouse4")
     state.controller.unhold("phone", emote)
     assert talking("rctrl") and not state.controller.is_down(None)
+    # Every key of the keyboard that can be the one to talk by is known by the
+    # name the program presses it by: Pause too, since the program presses it.
+    keyboard = {name for name in listening.KEYS if not name.startswith("mouse")}
+    assert keyboard == set(listening.PRESSED_AS)
+    assert set(listening.PRESSED_AS.values()) <= set(SCAN_CODES)
+    state.controller.hold("phone", Combo(("Pause",)))
+    assert not talking("pause") and talking("rctrl")
 
 
 def test_a_microphone_that_was_not_ready_is_tried_again(monkeypatch):

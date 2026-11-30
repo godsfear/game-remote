@@ -119,6 +119,12 @@ def test_the_page_says_which_version_a_set_with_signs_needs(tmp_path):
     assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "told",)) == 0
     listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
     assert listed.splitlines()[-1].endswith("needs Game Remote 0.14.0 or newer")
+    # And the Pause key after that.
+    paused = [{"id": "pause", "keys": "Pause"}]
+    write_set(tmp_path / "paused", panel={**ELITE, "format": 7, "buttons": paused})
+    assert build_sets.main([str(tmp_path / "out")], sources=(tmp_path / "paused",)) == 0
+    listed = (tmp_path / "out" / "sets.md").read_text(encoding="utf-8")
+    assert listed.splitlines()[-1].endswith("needs Game Remote 0.15.0 or newer")
 
 
 @pytest.mark.parametrize(

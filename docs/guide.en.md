@@ -193,7 +193,7 @@ An example, `panels\x4\panel.json`:
 | `buttons` | The buttons in the order they have on the screen |
 | `id` | The name of the button inside the panel: Latin letters, digits, `-` and `_`. It is not repeated |
 | `label` | The label, up to 40 characters |
-| `keys` | A key, or a shortcut joined with `+`. The modifiers are pressed first. A macro has no such field: the keys are in its steps |
+| `keys` | A key, or a shortcut joined with `+`. The modifiers are pressed first. A macro has no such field: the keys are in its steps. A file written by hand that has the `Pause` key has to say `"format": 7` |
 | `type` | `tap` is a short press (the default). `hold` keeps the key down while the finger is on the button. `toggle` is a short press after which the button is lit until the next press. `macro` presses the keys of several steps one after another at one touch |
 | `on` | For `toggle` only: `true` when the button is lit from the start. `false` by default |
 | `steps` | For `macro` only: the steps, from one to twenty, in the order they are pressed: `"steps": [{ "keys": "AltLeft+KeyN", "wait": 500 }, { "keys": "Enter" }]`. In a step `keys` is a key or a shortcut, `hold` says for how many milliseconds the keys are held (without it the press is short), `wait` how many milliseconds to wait before the next step; both numbers go up to 5000. The whole macro takes no longer than 30 seconds. In a file written by hand a macro needs `"format": 2` next to it |

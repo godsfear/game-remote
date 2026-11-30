@@ -19,6 +19,17 @@ def test_input_struct_matches_windows_layout():
     assert inp.ki.dwFlags & 0x0002  # key up
 
 
+def test_pause_goes_as_the_key_and_not_as_its_scan_code():
+    from game_remote.input.backend import KeyEvent
+    from game_remote.input.keys import scan_code
+    from game_remote.input.sendinput import KEYEVENTF_SCANCODE, _to_input
+
+    inp = _to_input(KeyEvent("Pause", scan_code("Pause"), down=True))
+    assert (inp.ki.wVk, inp.ki.wScan, inp.ki.dwFlags) == (0x13, 0x45, 0)
+    up = _to_input(KeyEvent("Pause", scan_code("Pause"), down=False))
+    assert up.ki.dwFlags == 0x0002 and not up.ki.dwFlags & KEYEVENTF_SCANCODE
+
+
 def test_foreground_info_does_not_crash():
     from game_remote.input.windows import foreground_info
 

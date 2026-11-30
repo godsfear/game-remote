@@ -60,13 +60,15 @@ _user32.SendInput.restype = wintypes.UINT
 
 
 def _to_input(event: KeyEvent) -> INPUT:
-    flags = KEYEVENTF_SCANCODE
-    if event.scan.extended:
+    scan = event.scan
+    # A key that is told to Windows by name goes as that key, not as its scan code.
+    flags = 0 if scan.vk else KEYEVENTF_SCANCODE
+    if scan.extended:
         flags |= KEYEVENTF_EXTENDEDKEY
     if not event.down:
         flags |= KEYEVENTF_KEYUP
     inp = INPUT(type=INPUT_KEYBOARD)
-    inp.ki = KEYBDINPUT(wVk=0, wScan=event.scan.code, dwFlags=flags, time=0, dwExtraInfo=0)
+    inp.ki = KEYBDINPUT(wVk=scan.vk, wScan=scan.code, dwFlags=flags, time=0, dwExtraInfo=0)
     return inp
 
 

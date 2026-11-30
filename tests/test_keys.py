@@ -23,6 +23,13 @@ def test_scan_codes_are_unique_per_extended_flag():
         seen[sc] = key
 
 
+def test_pause_is_told_to_windows_by_name():
+    # Its scan code is the one of NumLock: alone it would press NumLock.
+    assert scan_code("Pause") == ScanCode(0x45, vk=0x13)
+    assert scan_code("NumLock") == ScanCode(0x45)
+    assert Combo.parse("Pause").label() == "Pause"
+
+
 def test_unknown_key_is_rejected():
     with pytest.raises(UnknownKeyError):
         scan_code("KeyЖ")

@@ -8,8 +8,10 @@ import pytest
 from pydantic import ValidationError
 
 from game_remote.config import Settings
+from game_remote.input.keys import SCAN_CODES
 from game_remote.panels import (
     FORMAT,
+    NEW_KEYS,
     SAMPLE_ID,
     Button,
     HasMacros,
@@ -291,7 +293,7 @@ def test_keys_are_normalised_modifiers_first():
         {"name": "x", "buttons": [{"id": "a", "keys": "KeyA", "color": "red"}]},
         {"name": "x", "buttons": [], "columns": 0},
         {"name": "x", "buttons": [], "macro": "anything"},
-        {"name": "x", "buttons": [], "format": 7},
+        {"name": "x", "buttons": [], "format": FORMAT + 1},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "[шасси"}]},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "voice": "↔"}]},
         {"name": "x", "format": 5, "buttons": [{"id": "a", "keys": "KeyA", "reply_off": "Нет"}]},
@@ -640,7 +642,10 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
     After that write the new picture of the files here. (Toggles came in 0.6.0 without it, and 0.5.0
     answers them with "buttons.0.type: Input should be".)"""
     image = r"pattern=^[A-Za-z0-9_-][A-Za-z0-9_. -]{0,80}\.(png|jpg|jpeg|webp)$"
-    assert FORMAT == 6
+    assert FORMAT == 7
+    # The keys the program presses are a part of the format too: a new one
+    # goes into NEW_KEYS with a new number.
+    assert len(SCAN_CODES) == 115 + len(NEW_KEYS)
     # The signs that ship with the program are a part of the format: a set
     # names them, and the program before a new sign does not have it.
     signs = "\n".join(sorted(sign_names()))
@@ -672,7 +677,7 @@ def test_a_change_of_the_file_is_not_made_without_a_thought_about_its_format():
         "buttons": "maxItems=200",
         "columns": "maximum=8 minimum=1",
         "cover": image,
-        "format": "enum=[1, 2, 3, 4, 5, 6]",
+        "format": "enum=[1, 2, 3, 4, 5, 6, 7]",
         "language": "pattern=^[a-z]{2}$",
         "name": "maxLength=60 minLength=1",
         "screens": "maxItems=8 maxLength=24 minLength=1",
@@ -832,6 +837,19 @@ def test_a_button_has_a_voice_command_and_answers(tmp_path):
             with pytest.raises(ValueError, match='voice command or a reply says "format": 5'):
                 read_set(write_set(tmp_path / "old", spoken | silent))
         assert read_set(write_set(tmp_path / "new", spoken | {"format": 5}))
+
+
+def test_the_pause_key_came_with_its_own_format(tmp_path):
+    paused = MINIMAL | {"buttons": [{"id": "a", "keys": "ShiftLeft+Pause"}]}
+    step = {"id": "a", "type": "macro", "steps": [{"keys": "Pause"}]}
+    for new in (paused, MINIMAL | {"buttons": [step], "window": "X4.exe"}):
+        assert Panel.model_validate(new).needs_format() == 7
+        # A file written by hand says so: the program before the key names
+        # the key it stumbled over, and not "update me".
+        for old in ({}, {"format": 6}):
+            with pytest.raises(ValueError, match='the Pause key says "format": 7'):
+                read_set(write_set(tmp_path / "old", new | old))
+        assert read_set(write_set(tmp_path / "new", new | {"format": 7}))
 
 
 def test_a_toggle_has_commands_that_turn_it_on_and_off(tmp_path):

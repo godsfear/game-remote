@@ -38,6 +38,7 @@
 - Набор нажимает только клавиши и сочетания, которые видны в редакторе; скриптов в нём нет. Макрос — тоже видимый список шагов.
 - Набор с макросами обязан называть окно игры (`"window": "Game.exe"`) и формат (`"format": 2`). Макрос работает только в этом окне, а тот, кто импортирует набор, видит имя окна и число макросов. Такой набор открывается версией 0.8.0 и новее.
 - Привязку к окну игры (`"window": "Game.exe"`) указывайте, если знаете имя exe: тогда нажатия не попадут в другую программу.
+- Клавишу `Pause` программа нажимает с версии 0.15.0. Набор с ней называет `"format": 7` и открывается этой версией и новее.
 
 ### Плитка и значки
 
@@ -117,6 +118,7 @@ The folder holds no other files.
 - A set presses only the keys and shortcuts that the editor shows; it has no scripts. A macro is a list of steps that can be seen too.
 - A set with macros has to name the window of its game (`"window": "Game.exe"`) and its format (`"format": 2`). A macro works only in that window, and whoever imports the set is shown the name of the window and the number of macros. Such a set is read by version 0.8.0 and newer.
 - Bind the set to the game's window (`"window": "Game.exe"`) if you know the name of the exe: then a press never lands in another program.
+- The program presses the `Pause` key since version 0.15.0. A set with it says `"format": 7` and is read by that version and newer.
 
 ### A tile and icons
 

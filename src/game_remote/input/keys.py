@@ -16,6 +16,9 @@ from dataclasses import dataclass
 class ScanCode:
     code: int
     extended: bool = False
+    # The virtual key of Windows, for a key that its scan code does not name:
+    # Windows is then told the key itself, and the scan code goes beside it.
+    vk: int = 0
 
 
 _BASIC: dict[str, int] = {
@@ -143,6 +146,18 @@ _EXTENDED: dict[str, int] = {
 SCAN_CODES: dict[str, ScanCode] = {
     **{name: ScanCode(code) for name, code in _BASIC.items()},
     **{name: ScanCode(code, extended=True) for name, code in _EXTENDED.items()},
+    # Pause has the scan code of NumLock, and by the code alone Windows takes it
+    # for NumLock: with any prefix too, as a try of each showed. So Windows is
+    # told the key (VK_PAUSE) with that code beside it. By what Windows says of
+    # the real key, a low-level hook and a window see it so, and raw input sees
+    # it with the code E1 1D, which cannot be sent: a game that reads only that
+    # code, and not the key, would not take this Pause. The real key was not
+    # looked at here. What was tried: X4: Foundations takes this Pause.
+    # With Ctrl a real keyboard sends another key, Break (E0 46). The program
+    # sends Ctrl and this Pause: a game where the shortcut was set by pressing
+    # the button of the phone takes it, one where it was set from the keyboard
+    # may not. Not tried: no game at hand has such a shortcut.
+    "Pause": ScanCode(0x45, vk=0x13),
 }
 
 MODIFIERS: tuple[str, ...] = (
