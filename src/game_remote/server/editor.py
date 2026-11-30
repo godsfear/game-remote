@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import logging
 import os
@@ -10,17 +11,27 @@ import sys
 from typing import Literal
 
 import segno
-from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from game_remote import __version__, licences
+from game_remote.catalogue import (
+    MAX_SET_NAME,
+    SET_NAME,
+    Changed,
+    ListedSet,
+    NewerList,
+    fetch_list,
+    fetch_set,
+)
 from game_remote.input import InputError
 from game_remote.input.keys import MODIFIERS, SCAN_CODES, is_modifier, key_label
 from game_remote.listening import KEYS, as_wav, engine_ready, microphones
 from game_remote.netinfo import lan_addresses, local_name
 from game_remote.panels import (
+    FORMAT,
     MAX_IMAGE_BYTES,
     MAX_SET_BYTES,
     HasMacros,
@@ -28,11 +39,13 @@ from game_remote.panels import (
     NewerFormat,
     Panel,
     SameName,
+    image_extension,
     pack_set,
     short_error,
 )
 from game_remote.saying import outputs
 from game_remote.state import AppState
+from game_remote.updates import in_daemon_thread
 from game_remote.user_settings import Language, save_user_settings
 from game_remote.voice import advice, spoken, wanted
 from game_remote.web import web_dir
@@ -48,6 +61,10 @@ LANGUAGES = Query(default=None, pattern="^([a-z]{2}(,[a-z]{2}){0,9})?$")
 SAME_NAME = Query(default="ask", pattern="^(ask|replace|add)$")
 # What an import does with a set that has macros.
 MACROS = Query(default="ask", pattern="^(ask|allow)$")
+# The name of a set of the catalogue: nothing else is added to its address.
+SET = Path(pattern=SET_NAME, max_length=MAX_SET_NAME)
+# The sum of the set the page showed, and asked its questions about.
+SHOWN = Query(pattern="^[0-9a-f]{64}$")
 
 
 class NewPanel(BaseModel):
@@ -327,6 +344,10 @@ def create_editor_app(state: AppState) -> FastAPI:
         data = await body_within(request, MAX_SET_BYTES)
         if data is None:
             return JSONResponse({"error": "the file is too large"}, status_code=413)
+        return await install(data, languages, same_name, macros)
+
+    async def install(data: bytes, languages: str | None, same_name: str, macros: str) -> Response:
+        """Makes a game of the zip of a set, whether a file or the catalogue gave it."""
         wanted = languages.split(",") if languages else []
         try:
             # Unpacking takes a while for a large set; a thread keeps the phones served.
@@ -355,6 +376,93 @@ def create_editor_app(state: AppState) -> FastAPI:
             return JSONResponse({"error": f"the game was not written: {reason}"}, status_code=500)
         await state.hub.broadcast_panels()
         return JSONResponse({"id": panel_id, **panels_reply()}, status_code=201)
+
+    # -- the catalogue: sets the PC takes from GitHub -----------------------------
+    # Both requests are POST. The PC asks GitHub only when the user asks for it
+    # in the editor, and a page of another site cannot have a POST done here
+    # (see local_only), as it could a GET.
+
+    async def from_github(ask):
+        """What ``ask`` brings from the catalogue, or the reply that says why
+        there is nothing: not a reason in words, the page says it in its language."""
+        try:
+            # A thread the program does not wait for when it quits.
+            return await in_daemon_thread(ask)
+        except NewerList:
+            return JSONResponse({"error": "newer_list"}, status_code=502)
+        except Changed as exc:
+            # For a minute while the catalogue is updated; for longer, it is broken.
+            log.warning("The catalogue of sets does not agree with itself: %s", exc)
+            return JSONResponse({"error": "changed"}, status_code=502)
+        except ValueError as exc:
+            log.warning("The list of sets could not be read: %s", exc)
+            return JSONResponse({"error": "bad_list"}, status_code=502)
+        except OSError as exc:
+            log.info("The catalogue of sets did not answer: %s", exc)
+            return JSONResponse({"error": "offline"}, status_code=502)
+
+    def for_page(one: ListedSet) -> dict:
+        cover = None
+        if one.cover:
+            kind = image_extension(base64.b64decode(one.cover))
+            cover = f"data:image/{'jpeg' if kind == 'jpg' else kind};base64,{one.cover}"
+        return {
+            "name": one.name,
+            "language": one.language,
+            "texts": {language: texts.model_dump() for language, texts in one.texts.items()},
+            "cover": cover,
+            "window": one.window,
+            "buttons": one.buttons,
+            "macros": one.macros,
+            "size": one.size,
+            # The page gives it back when it asks for the set: see ``sha256`` there.
+            "sha256": one.sha256,
+            "needs": one.needs,
+            # A set of a newer format is shown with the version it asks for.
+            "readable": one.format <= FORMAT,
+        }
+
+    @app.post("/api/catalogue")
+    async def show_catalogue() -> Response:
+        """The sets of the catalogue, as GitHub has them now."""
+        found = await from_github(lambda: fetch_list(state.download))
+        if isinstance(found, Response):
+            return found
+        return JSONResponse({"sets": [for_page(one) for one in found.sets]})
+
+    @app.post("/api/catalogue/{name}", status_code=201)
+    async def install_from_catalogue(
+        name: str = SET,
+        sha256: str = SHOWN,
+        languages: str | None = LANGUAGES,
+        same_name: str = SAME_NAME,
+        macros: str = MACROS,
+    ) -> Response:
+        """Takes a set of the catalogue and makes a game of it, with the same
+        questions as a file: see ``import_set``. The list is asked for anew, so
+        the zip is checked against what the catalogue says now.
+
+        ``sha256`` is the sum of the set the page showed. The set is installed
+        only while the catalogue still has that very one: what the user chose,
+        and what a question about macros was answered for, is what is installed."""
+        found = await from_github(lambda: fetch_list(state.download))
+        if isinstance(found, Response):
+            return found
+        one = next((listed for listed in found.sets if listed.name == name), None)
+        if one is None:
+            return JSONResponse({"error": "unknown_set"}, status_code=404)
+        if one.sha256 != sha256:  # the catalogue has another set of this name now
+            log.warning("The set %s of the catalogue is not the one the page showed", name)
+            return JSONResponse({"error": "changed"}, status_code=502)
+        if one.format > FORMAT:  # not downloaded: this program could not read it
+            return JSONResponse({"error": "newer_version", "needs": one.needs}, status_code=422)
+        # ponytail: an answer to "replace or add?" or to the question about macros
+        # downloads the zip once more. A set is small; keep it between the two
+        # requests if sets grow.
+        data = await from_github(lambda: fetch_set(state.download, one))
+        if isinstance(data, Response):
+            return data
+        return await install(data, languages, same_name, macros)
 
     def autostart() -> bool | None:
         """Whether Windows starts the program at sign-in. None: this copy

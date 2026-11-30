@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from game_remote import catalogue
 from game_remote.access import PairingCodes, remove_legacy_key
 from game_remote.autostart import Autostart, MemoryValue, windows_autostart
 from game_remote.config import Settings
@@ -43,6 +44,8 @@ class AppState:
     windows: Callable[[], list[OpenWindow]] = open_windows
     # Asks for the version of the latest release; None when it is not known.
     latest_version: Callable[[], str | None] = latest_version
+    # Gives a file of the catalogue of sets, when the user asks for it.
+    download: catalogue.Download = catalogue.download
     # A newer version of the program that is out, for the editor to tell about.
     update: str | None = None
     # Whether Windows starts the program at sign-in. Real only in the exe.
@@ -111,6 +114,17 @@ def _foreground() -> ForegroundInfo | None:
     return foreground_info() if sys.platform == "win32" else None
 
 
+def _local_catalogue(folder: Path) -> catalogue.Download:
+    """The catalogue of sets in test mode: a folder of the data. Without the
+    folder there is none, as when GitHub does not answer."""
+
+    def download(name: str, limit: int) -> bytes:
+        with (folder / name).open("rb") as file:
+            return file.read(limit + 1)
+
+    return download
+
+
 def build_state(
     settings: Settings, fake_input: bool = False, tap_ms: int = DEFAULT_TAP_MS
 ) -> AppState:
@@ -160,6 +174,7 @@ def build_state(
         # Test mode stays on the PC: nothing is asked outside it, and the box
         # of the start with Windows changes nothing in Windows.
         state.latest_version = lambda: None
+        state.download = _local_catalogue(settings.data_dir / "catalogue")
         state.autostart = Autostart(MemoryValue(), "GameRemote.exe --no-browser")
     else:
         state.autostart = windows_autostart()

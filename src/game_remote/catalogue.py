@@ -1,20 +1,44 @@
 """The list of the sets of the catalogue, as the program reads it.
 
 ``tools/build_sets.py`` writes the list into ``sets.json`` next to the zips of
-the sets, and the editor is to show it and install a set from it (see PLAN.md).
+the sets, and the editor shows it and installs a set from it (see PLAN.md).
 The tool and the program share these models: what the one writes, the other
 reads, and what does not fit them is not a list.
+
+The PC asks GitHub for the list and for a set only when the user asks for
+them in the editor. The requests say nothing about the user or the PC.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import http.client
+import json
+import ssl
+import urllib.request
+from collections.abc import Callable
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+import truststore
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-from game_remote.panels import MAX_ABOUT, MAX_SET_BYTES, image_extension, one_paragraph
+from game_remote import __version__
+from game_remote.panels import (
+    MAX_ABOUT,
+    MAX_SET_BYTES,
+    image_extension,
+    one_paragraph,
+    short_error,
+)
 
 LIST_FILE = "sets.json"
 # What "format" in the list says. It grows by one when the list changes so that
@@ -29,6 +53,25 @@ MAX_SET_NAME = 40
 # them, or they go into files of their own.
 MAX_COVER_BYTES = 100_000
 MAX_SETS = 2000
+# Where the catalogue is: the release that the workflow "Sets" keeps. The
+# address is the program's own. A list names its sets, and the name of a
+# set, checked by SET_NAME, is all that is ever added to the address: no
+# list sends the program to another place.
+ADDRESS = "https://github.com/godsfear/game-remote/releases/download/panel-sets/"
+MAX_LIST_BYTES = 20_000_000
+# Gives a file of the catalogue by its name, and no more of it than so many
+# bytes and one: see ``download``.
+Download = Callable[[str, int], bytes]
+
+
+class NewerList(ValueError):
+    """The list is of a newer program: this one is to be updated."""
+
+
+class Changed(ValueError):
+    """The zip of a set is not the one the list names. While the catalogue
+    is being updated the list and the zips differ for a minute, so this is
+    a reason to try again, not a sign of harm."""
 
 
 class ListedTexts(BaseModel):
@@ -100,3 +143,49 @@ class SetsList(BaseModel):
     # program is told from a file that is damaged.
     format: Literal[1]
     sets: list[ListedSet] = Field(default_factory=list, max_length=MAX_SETS)
+
+
+def download(name: str, limit: int, timeout: float = 15.0) -> bytes:
+    """A file of the catalogue; of one that is larger than ``limit``, its first
+    ``limit + 1`` bytes, by which whoever asked sees that it is. An OSError
+    when GitHub did not give the file."""
+    headers = {"User-Agent": f"GameRemote/{__version__}"}
+    request = urllib.request.Request(ADDRESS + name, headers=headers)
+    # Windows checks the certificate, as it does for the question about a new version.
+    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout, context=context) as reply:
+            return reply.read(limit + 1)
+    except http.client.HTTPException as error:
+        raise OSError(f"GitHub answered what is no answer: {error}") from error
+
+
+def read_list(data: bytes) -> SetsList:
+    """The list that ``sets.json`` holds. NewerList when it is of a newer
+    program; another ValueError says why it is no list at all."""
+    if len(data) > MAX_LIST_BYTES:
+        raise ValueError("the list of sets is too large")
+    try:
+        raw = json.loads(data)
+    except (ValueError, RecursionError) as error:
+        raise ValueError("the list of sets is not JSON") from error
+    number = raw.get("format") if isinstance(raw, dict) else None
+    if isinstance(number, int) and number > LIST_FORMAT:
+        raise NewerList("the list of sets is of a newer program")
+    try:
+        return SetsList.model_validate(raw)
+    except ValidationError as error:
+        raise ValueError(short_error(error)) from error
+
+
+def fetch_list(download: Download) -> SetsList:
+    return read_list(download(LIST_FILE, MAX_LIST_BYTES))
+
+
+def fetch_set(download: Download, one: ListedSet) -> bytes:
+    """The zip of a set, taken only when it is, byte for byte, the one the
+    list names: Changed when it is not."""
+    data = download(f"{one.name}.zip", one.size)
+    if len(data) != one.size or hashlib.sha256(data).hexdigest() != one.sha256:
+        raise Changed(f"{one.name}.zip is not the set the list names")
+    return data

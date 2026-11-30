@@ -1,8 +1,10 @@
 """Asks GitHub whether a newer version of the program is out.
 
-This is the one request the program sends outside the home network. It says
-nothing about the user or the PC, and the editor has a switch that turns it
-off. Nothing is downloaded: the editor shows a link, the user gets the exe.
+This is the one request the program sends outside the home network by itself:
+the others, for the model of the voice and for the catalogue of sets, are sent
+when the user asks for them. It says nothing about the user or the PC, and the
+editor has a switch that turns it off. Nothing is downloaded: the editor shows
+a link, the user gets the exe.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import ssl
 import threading
 import urllib.request
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import truststore
 
@@ -27,6 +29,8 @@ if TYPE_CHECKING:
     from game_remote.state import AppState
 
 log = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # The release GitHub marks "Latest". The page of sets never is: see sets.yml.
 LATEST_URL = "https://api.github.com/repos/godsfear/game-remote/releases/latest"
@@ -63,14 +67,14 @@ def newer(latest: str | None, current: str = __version__) -> str | None:
     return latest if latest and numbers(latest) > numbers(current) else None
 
 
-def _in_daemon_thread(function: Callable[[], str | None]) -> asyncio.Future:
+def in_daemon_thread(function: Callable[[], T]) -> asyncio.Future[T]:
     """Runs ``function`` in a thread the program does not wait for when it
     quits. ``asyncio.to_thread`` would keep the process alive until a request
     that hangs runs into its timeout."""
     loop = asyncio.get_running_loop()
     future = loop.create_future()
 
-    def finish(result: str | None, error: Exception | None) -> None:
+    def finish(result: T | None, error: Exception | None) -> None:
         if future.done():  # nobody waits any more
             return
         if error is None:
@@ -86,7 +90,7 @@ def _in_daemon_thread(function: Callable[[], str | None]) -> asyncio.Future:
         with contextlib.suppress(RuntimeError):  # the loop is closed: the program quits
             loop.call_soon_threadsafe(finish, *outcome)
 
-    threading.Thread(target=run, name="update-check", daemon=True).start()
+    threading.Thread(target=run, name="asks-github", daemon=True).start()
     return future
 
 
@@ -97,7 +101,7 @@ async def refresh_update(state: AppState) -> bool:
     if not state.user.check_updates:
         state.update = None
         return True
-    latest = await _in_daemon_thread(state.latest_version)
+    latest = await in_daemon_thread(state.latest_version)
     # No answer keeps what is known: a day without network does not unsay a
     # version that is out.
     if latest is None:
