@@ -58,12 +58,16 @@ NOTES = "README.md"
 # page they are downloaded from.
 INDEX = "sets.md"
 INDEX_HEAD = """\
-Готовые наборы кнопок для Game Remote. Скачайте zip нужной игры ниже и нажмите \
-«Импортировать набор» в редакторе на ПК. Как прислать свой набор: \
+Готовые наборы кнопок для Game Remote. В версии 0.16.0 и новее их ставит кнопка \
+«Каталог наборов» в редакторе на ПК. Можно и руками: скачайте zip нужной игры ниже и \
+нажмите «Импортировать набор». Файл `sets.json` — список наборов, который читает \
+программа. Как прислать свой набор: \
 [sets/README.md](https://github.com/{repository}/blob/main/sets/README.md).
 
-Ready-made sets of buttons for Game Remote. Download the zip of your game below and \
-press "Import a set" in the editor on the PC. How to send your own set: \
+Ready-made sets of buttons for Game Remote. In version 0.16.0 and newer the button \
+"Catalogue of sets" in the editor on the PC installs them. By hand too: download the zip \
+of your game below and press "Import a set". The file `sets.json` is the list of the sets \
+that the program reads. How to send your own set: \
 [sets/README.md](https://github.com/{repository}/blob/main/sets/README.md).
 """
 # GitHub Actions names the repository the workflow runs in.

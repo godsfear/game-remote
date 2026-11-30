@@ -262,7 +262,11 @@ A translation does not name keys or pictures: they are the same for all language
 
 ### The catalogue of sets
 
-The ready-made sets of the community are on the page [Sets / Наборы](https://github.com/godsfear/game-remote/releases/tag/panel-sets): download the zip of your game and import it. The sets themselves are collected in the folder [`sets`](../sets/README.md) of the repository; it also says how to send your own set and which pictures may go into it. Every set of the catalogue is checked automatically: the program must import it in each of its languages.
+The ready-made sets of the community are installed right from the editor. Press "Catalogue of sets" under the list of games: the program asks GitHub for the list and shows the sets, each with its cover, name, description, languages, number of buttons and size. "Install" downloads a set and makes a game of it, with the same questions as an import of a file. When a set has macros, the list says how many they are and in which window they press keys. A set that needs a newer version of Game Remote names it in place of the button.
+
+For the catalogue the program goes to GitHub only on these two presses: when you open the window and when you press "Install". By itself, without a press, it asks GitHub only for the number of the latest version. The requests say nothing about you or your PC but the network address that any site sees. A downloaded set is taken only when it is, byte for byte, the one the list names, and it passes the same check as a file chosen by hand. When GitHub does not answer, the window says so. "The catalogue is being updated right now" means that the list and the files of the sets are just being changed: open the window again in a minute.
+
+The same sets are there as files on the page [Sets / Наборы](https://github.com/godsfear/game-remote/releases/tag/panel-sets): a zip can be downloaded and imported by hand. The sets themselves are collected in the folder [`sets`](../sets/README.md) of the repository; it also says how to send your own set and which pictures may go into it. Every set of the catalogue is checked automatically: the program must import it in each of its languages.
 
 ## How access works
 
@@ -296,5 +300,6 @@ Games that are protected against software input do not see the presses. Undecemb
 - Are the size and the layout of the buttons convenient in portrait and in landscape?
 - The icons on the phone: do they show, are they in the colour of the game, does the tile lie under the buttons whole? An old phone and an iPhone are worth a special look: an icon is drawn with a mask, and browsers differ in how they support it.
 - What happens when the Wi-Fi of the phone is turned off with a button held: the key must be released within 3 seconds.
+- Open "Catalogue of sets" and install a set: does the list come with its covers and descriptions, does the game appear? What does the window say when it is opened without the internet?
 
 The logs are in `%LOCALAPPDATA%\GameRemote\logs`.

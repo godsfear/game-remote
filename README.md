@@ -22,7 +22,7 @@ Game Remote превращает телефон или планшет в пул�
 - **Макросы:** одно касание нажимает несколько клавиш подряд, с паузами. Макрос работает только в окне своей игры и останавливается вторым касанием.
 - **Голос:** кнопку можно нажать, сказав её команду в микрофон ПК, и программа ответит своей фразой: «Шасси» — «Шасси выпущены». Переключателю можно сказать, каким ему быть: «выпустить шасси», «убрать шасси». Программа слушает, только пока зажата клавиша или кнопка на телефоне. Речь распознаётся на вашем ПК, без облака. Пока только по-русски.
 - **Экраны:** кнопки одной игры раскладываются по нескольким экранам, на телефоне их переключают вкладки.
-- **Наборы:** игру можно сохранить в один файл и поделиться ею, чужой набор — импортировать. У набора могут быть подписи на нескольких языках. Готовые наборы сообщества можно [скачать](https://github.com/godsfear/game-remote/releases/tag/panel-sets); как добавить свой, написано в папке [sets](sets/README.md).
+- **Наборы:** игру можно сохранить в один файл и поделиться ею, чужой набор — импортировать. У набора могут быть подписи на нескольких языках. Готовые наборы сообщества ставятся прямо из редактора, кнопкой «Каталог наборов»; те же наборы лежат [файлами](https://github.com/godsfear/game-remote/releases/tag/panel-sets). Как добавить свой, написано в папке [sets](sets/README.md).
 - **Привязка к окну игры:** нажатие не попадёт в чат или браузер, а телефон сам открывает панель игры, в окно которой вы переключились.
 - **Только ваши устройства:** одноразовый код в QR, свой ключ у каждого телефона, отключение любого из них на ПК.
 - Интерфейс на русском и английском.
@@ -43,7 +43,7 @@ Game Remote превращает телефон или планшет в пул�
 - Если игра запущена от администратора, Game Remote тоже нужно запустить от администратора.
 - Связь между телефоном и ПК не шифруется, и пульт отвечает только устройствам домашней сети. Не пользуйтесь программой в чужой или общественной Wi-Fi.
 - Через минуту после запуска и затем раз в сутки программа спрашивает у GitHub номер последней версии и сообщает в редакторе, если вышла новая. Если GitHub не ответил, она спросит ещё раз через час, а дальше всё реже. Проверка отключается галочкой внизу страницы на ПК; если снять её в первую минуту, не уйдёт ни одного запроса.
-- Больше программа сама в интернет не обращается и сама ничего не скачивает. Модель для голосовых команд (44 МБ) она скачивает один раз, когда вы нажмёте «Скачать модель».
+- Больше программа сама в интернет не обращается и сама ничего не скачивает. Модель для голосовых команд (44 МБ) она скачивает один раз, когда вы нажмёте «Скачать модель». Список наборов и сам набор она берёт у GitHub, только когда вы откроете «Каталог наборов» и нажмёте «Поставить».
 - Пока голос включён, микрофон ПК открыт, и Windows показывает это своим значком. Звук вне нажатия клавиши «говорю» не разбирается и не хранится, и с ПК он не уходит никогда.
 
 Как устроена программа и почему: [концепт](CONCEPT.md), [план разработки](PLAN.md), [список изменений](CHANGELOG.md).
@@ -65,7 +65,7 @@ Game Remote turns a phone or tablet into a button panel for Windows games. You b
 - **Macros:** one touch presses several keys one after another, with pauses. A macro works only in the window of its game, and a second touch stops it.
 - **Voice:** a button can be pressed by saying its command into the microphone of the PC, and the program answers with a phrase of its own. A toggle can be told what to be: "lower the gear", "raise the gear". The program listens only while a key, or a button on the phone, is held. The speech is recognised on your PC, with no cloud. For now it hears Russian commands only.
 - **Screens:** the buttons of one game can be grouped into several screens; tabs on the phone switch between them.
-- **Sets:** a game can be saved into one file and shared, and someone else's set imported. A set can carry its labels in several languages. Ready-made sets from the community can be [downloaded](https://github.com/godsfear/game-remote/releases/tag/panel-sets); the folder [sets](sets/README.md) says how to add yours.
+- **Sets:** a game can be saved into one file and shared, and someone else's set imported. A set can carry its labels in several languages. Ready-made sets from the community are installed right from the editor, with the button "Catalogue of sets"; the same sets are there as [files](https://github.com/godsfear/game-remote/releases/tag/panel-sets). The folder [sets](sets/README.md) says how to add yours.
 - **Bound to the game's window:** a press never lands in a chat or a browser, and the phone opens the panel of the game you switched to by itself.
 - **Your devices only:** a one-time code in the QR link, a key per phone, and any of them can be disconnected on the PC.
 - English and Russian interface.
@@ -86,7 +86,7 @@ Details are in the [guide](docs/guide.en.md).
 - If the game runs as administrator, Game Remote must run as administrator too.
 - Traffic between the phone and the PC is not encrypted, and the remote answers only devices of the home network. Do not use the program on someone else's or public Wi-Fi.
 - A minute after its start and then once a day the program asks GitHub for the number of the latest version, and the editor tells when a newer one is out. When GitHub does not answer, it asks again in an hour, and then less and less often. The box at the bottom of the page on the PC turns the check off; cleared within the first minute, it stops every request.
-- The program sends nothing else to the internet and downloads nothing by itself. The model for voice commands (44 MB) is downloaded once, when you press "Download the model".
+- The program sends nothing else to the internet and downloads nothing by itself. The model for voice commands (44 MB) is downloaded once, when you press "Download the model". The list of sets and a set itself it takes from GitHub only when you open "Catalogue of sets" and press "Install".
 - While the voice is on, the microphone of the PC is open, and Windows shows that with its own icon. Sound outside the hold of the "talk" key is neither recognised nor kept, and it never leaves the PC.
 
 Design notes, in Russian: [concept](CONCEPT.md), [plan](PLAN.md). [Changelog](CHANGELOG.md).
