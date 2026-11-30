@@ -1,5 +1,27 @@
 # Изменения / Changelog
 
+## 0.15.0
+
+Программа нажимает клавишу `Pause`, а в каталоге появился набор для X4: Foundations.
+
+- **Клавиша `Pause`.** Её можно назначить кнопке или шагу макроса: записать с клавиатуры или выбрать в списке клавиш. Раньше редактор отвечал, что клавиша не поддерживается. Проверено в X4: Foundations, где `Pause` — пауза по умолчанию. Вместе с `Ctrl` настоящая клавиатура посылает другую клавишу, Break; программа посылает `Ctrl` и `Pause`, и такое сочетание в играх не проверялось.
+- **Набор X4: Foundations** на странице [Sets / Наборы](https://github.com/godsfear/game-remote/releases/tag/panel-sets): три экрана по шесть кнопок — полёт, меню и камера. Клавиши стоят те, что в игре по умолчанию; у русского перевода есть голосовые команды. Набору нужна эта версия: его кнопка «Пауза» нажимает `Pause`.
+- **Клавиша «говорить».** Если ею выбрана `Pause`, нажатие этой клавиши самой программой, для кнопки, не считается началом команды. С остальными клавишами так было и раньше.
+
+Новая клавиша относится к формату файла панели, и он стал седьмым. Панели и наборы прежних версий читаются как раньше. Набор с клавишей `Pause` прежние версии не откроют и попросят обновить программу; эта версия записывает седьмой формат в каждую панель, которую сохраняет.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+The program presses the `Pause` key, and the catalogue has a set for X4: Foundations.
+
+- **The `Pause` key.** A button or a step of a macro can have it: record it from the keyboard or choose it in the list of keys. Before, the editor answered that the key is not supported. Tried in X4: Foundations, where `Pause` is the pause by default. With `Ctrl` a real keyboard sends another key, Break; the program sends `Ctrl` and `Pause`, and such a shortcut was not tried in games.
+- **The X4: Foundations set** on the page [Sets / Наборы](https://github.com/godsfear/game-remote/releases/tag/panel-sets): three screens of six buttons, flight, menus and camera. The keys are those the game has by default; the Russian translation has voice commands. The set needs this version: its "Pause" button presses `Pause`.
+- **The key to talk by.** When it is `Pause`, a press of that key by the program itself, for a button, is not taken for the start of a command. With the other keys it was so before.
+
+The new key belongs to the format of the file of a panel, which is now the seventh. Panels and sets of earlier versions are read as before. A set with the `Pause` key is not opened by earlier versions, which ask to update the program; this version writes the seventh format into every panel it saves.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.14.1
 
 Программа показывает лицензии всего, из чего она собрана.
