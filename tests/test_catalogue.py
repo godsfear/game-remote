@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import truststore
+from conftest import panel_headers
 from fastapi.testclient import TestClient
 
 from game_remote import catalogue
@@ -152,6 +153,22 @@ def test_the_editor_shows_the_catalogue(client, shelf):
     changed_list(files, lambda listed: listed["sets"][1].update(format=FORMAT + 1, needs="9.0.0"))
     newer = client.post("/api/catalogue", headers=ORIGIN).json()["sets"][1]
     assert (newer["readable"], newer["needs"]) == (False, "9.0.0")
+
+
+def test_catalogue_replacement_cannot_follow_a_switch_in_another_tab(client, shelf, state):
+    files, _ = shelf
+    original = client.post(x4(files), headers=ORIGIN).json()["id"]
+    copy = client.post(x4(files, same_name="add"), headers=ORIGIN).json()["id"]
+    shown = client.post(x4(files), headers=ORIGIN).json()
+    assert shown["id"] == original
+    client.post(f"/api/panels/{copy}/activate", headers=panel_headers(client, copy))
+    stale = client.post(x4(files, same_name="replace", target=shown["target"]), headers=ORIGIN)
+    assert stale.status_code == 409 and stale.json()["error"] == "target_changed"
+    assert state.store.active(copy) and not list(state.store.trash.glob("*"))
+    current = client.post(x4(files), headers=ORIGIN).json()
+    assert current["id"] == copy
+    result = client.post(x4(files, same_name="replace", target=current["target"]), headers=ORIGIN)
+    assert result.status_code == 201 and result.json()["id"] == copy
 
 
 def test_a_set_of_the_catalogue_becomes_a_game(client, shelf, state):

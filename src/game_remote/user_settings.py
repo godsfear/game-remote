@@ -26,6 +26,8 @@ class UserSettings(BaseModel):
     # Ready-made panels that were already put into the panels folder. One the
     # user deleted is not installed again.
     samples: list[str] = Field(default_factory=list)
+    # Local choice of set for each game. Never part of an exported panel.
+    active_sets: dict[str, str] = Field(default_factory=dict)
     # Buttons are pressed by voice: the program hears the microphone while the
     # key ``voice_key`` is held (a name of ``listening.KEYS``). The microphone
     # is the one of this name, or else the one Windows uses by default.

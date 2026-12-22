@@ -19,9 +19,19 @@ import itertools
 import math
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TypeVar
 
 T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class VoiceTarget:
+    """The button and the version of its set when recording started."""
+
+    button: tuple[str, str]
+    version: str
+
 
 # How many phrases one command may stand for.
 MAX_PHRASES = 24

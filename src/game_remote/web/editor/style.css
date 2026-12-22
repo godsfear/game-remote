@@ -43,6 +43,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 #game-list button { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; background: var(--raised); border-color: transparent; }
 #game-list button[aria-current="true"] { border-color: var(--accent); background: #26304a; }
 #game-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#game-list .set-state { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+#game-list .set-state.active { color: var(--ok); }
+#set-choice { margin-bottom: 16px; padding: 10px 12px; border-radius: 9px; background: var(--raised); }
+#set-status { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+#activate-set { margin-top: 8px; border-color: var(--accent); }
 .count { color: var(--muted); font-size: 14px; white-space: nowrap; }
 #panel-errors li { padding: 10px 12px; border-radius: 9px; background: #3a1f24; display: grid; gap: 2px; }
 #panel-errors small { color: #ffb4b4; overflow-wrap: anywhere; }

@@ -106,6 +106,27 @@ def test_a_command_said_while_the_key_is_held_presses_its_button():
     assert "давай" in engine.listened
 
 
+def test_a_phrase_does_not_move_to_another_set_mid_recording():
+    key, pressed, states, said = {"down": False}, [], [], []
+    choices = [(("old", "gear"), "шасси")]
+    thread = listener(FakeEngine("шасси"), choices, key, pressed, states, said)
+    thread._commands = lambda: list(choices)
+    thread.start()
+    try:
+        wait_for(lambda: "ready" in states)
+        key["down"] = True
+        wait_for(lambda: "listening" in states)
+        choices[:] = [(("new", "gear"), "шасси")]
+        time.sleep(0.4)
+        key["down"] = False
+        wait_for(lambda: said)
+    finally:
+        thread.stop()
+        thread.join(2)
+    # Only the original id goes to the hub, which can now refuse it.
+    assert pressed == [("old", "gear")]
+
+
 def test_the_button_is_pressed_for_the_phrase_that_was_said():
     commands = [(("x4", "light"), phrase) for phrase in ("свет", "включить свет", "выключить свет")]
     key, pressed, states, said = {"down": False}, [], [], []
@@ -509,6 +530,35 @@ def test_the_sound_of_an_answer_is_a_short_tone(tmp_path):
     assert all(isinstance(name, str) for name in outputs())
 
 
+def test_recorded_command_cannot_press_a_new_binding_with_the_same_ids(state):
+    path = state.store.root / "demo" / "panel.json"
+    state.hub.foreground = lambda: ForegroundInfo(1, r"C:\Games\X4.exe", "", False)
+
+    def bind(label, keys):
+        button = {"id": "action", "label": label, "keys": keys}
+        data = {"name": "X4", "window": "X4.exe", "buttons": [button]}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        state.store.load()
+
+    async def record():
+        state.loop = asyncio.get_running_loop()
+        try:
+            bind("Пауза", "KeyP")
+            ((command, phrase),) = await asyncio.to_thread(state.voice._commands)
+            assert phrase == "пауза"
+            bind("Карта", "KeyM")
+            assert await asyncio.to_thread(state.voice._press, command, phrase) == "unknown_button"
+            assert not state.backend.trace()
+            ((command, phrase),) = await asyncio.to_thread(state.voice._commands)
+            state.store.create("Other")
+            assert await asyncio.to_thread(state.voice._press, command, phrase) is None
+            assert "KeyM" in str(state.backend.trace())
+        finally:
+            state.loop = None
+
+    asyncio.run(record())
+
+
 def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
     panel = tmp_path / "panels" / "demo" / "panel.json"
     data = json.loads(panel.read_text(encoding="utf-8"))
@@ -536,7 +586,7 @@ def test_buttons_are_said_only_in_the_window_of_their_game(state, tmp_path):
     state.store.load()
     hub.foreground = lambda: ForegroundInfo(1, r"C:\Games\X4.exe", "", False)
     assert hub.panel_commands("nope") == [] and len(hub.panel_commands("demo")) == 5
-    assert hub.voice_commands() == [
+    assert [(target.button, phrase) for target, phrase in hub.voice_commands()] == [
         (("demo", "gear"), "шасси"),
         (("demo", "gear"), "выпустить шасси"),
         (("demo", "gear"), "убрать шасси"),

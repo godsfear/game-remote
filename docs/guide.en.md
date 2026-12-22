@@ -233,6 +233,30 @@ A set holds only names, pictures and shortcuts. Before you play, look in the edi
 
 The program checks the file at import and says what is wrong with it: it is not a zip, the zip is damaged or has a password, `panel.json` has a mistake, a picture is missing, the file is too large. A picture of a set can be up to 2 MB, the whole file up to 50 MB.
 
+### Comparing two sets for one game
+
+When importing, choose “Add next to it” to keep both versions. The first set stays active. The list of games in the editor shows the status and folder name of each alternative. Opening a set to edit it leaves the active set on the phone.
+
+To try another set, select it in the editor and click **“Make active”**. All devices showing that game switch together. Game Remote releases the keys held by the previous set and stops its macros. While the game window is active, only the new set supplies voice commands. Use the same button to switch back. The choice stays on this PC and is left out of exported files.
+
+Sets bound to the same executable belong to one game, even if the names differ in case, such as `X4.exe` and `x4.EXE`. For unbound sets, Game Remote compares game names, ignoring case and spaces at either end. Giving two unbound sets different names makes them separate games. To compare sets with different names, bind both to the same window.
+
+If you delete the active set, the first remaining set in folder name order becomes active. The same rule applies on upgrade if you already have several sets for one game.
+
+If the folder still exists but Game Remote cannot read `panel.json`, controls for that game pause. Restoring the file brings the selected set back automatically. You can also choose another set with **“Make active”**.
+
+On your phone, tap the title to switch to another game. If you switch manually, restoring the file leaves your choice in place.
+
+When another tab changes a set, the editor updates even the field with the cursor if you have not started editing it. If the set changes while the delete confirmation is open, deletion is cancelled. Check the new version before trying again.
+
+When saving conflicting changes, you can keep a draft in this tab, reload from disk or confirm an overwrite. If the last edit does not reach the PC when you close the tab, the editor offers to recover the draft the next time you open the same address in the same browser. This requires site storage. If the file has changed in the meantime, overwriting it requires separate confirmation.
+
+Switching to another set and back cancels pending touches and voice commands. Releasing an old button does not interrupt a new press.
+
+After updating Game Remote, reload any open editor and remote pages. Older remotes reconnect and release their keys whenever the game list changes.
+
+When replacing a set, check the folder name in the import dialog. If the set changes, disappears or is switched in another tab, Game Remote cancels the replacement. Start the import again and check the selected set.
+
 ### Translations in a set
 
 A set can carry its labels in several languages. An import takes the language chosen in the editor; when that is "Auto" or the set does not have it, the languages of your browser in their order; then English; when there is no English either, the language the set is written in. The language is chosen once: after the import the set is a plain game, and its labels do not change with the language of the interface.

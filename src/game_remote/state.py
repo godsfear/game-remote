@@ -64,6 +64,25 @@ class AppState:
     def fake_input(self) -> bool:
         return isinstance(self.backend, RecordingBackend)
 
+    def save_active_sets(self, choices: dict[str, str]) -> None:
+        if choices == self.user.active_sets:
+            return
+        chosen = self.user.model_copy(update={"active_sets": choices})
+        save_user_settings(self.settings.user_settings_path, chosen)
+        self.user = chosen
+
+    def remember_active_sets(self) -> None:
+        # Files may already have changed outside the editor. Even when settings
+        # cannot be written, the phones must stop using a removed set.
+        try:
+            self.save_active_sets(self.store.active_sets)
+        except OSError:
+            log.exception("Could not save the current sets")
+
+    async def publish_panels(self) -> None:
+        self.remember_active_sets()
+        await self.hub.broadcast_panels()
+
 
 def open_devices(path: Path) -> DeviceStore:
     """Opens the list of paired devices. A file that SQLite cannot read is put
@@ -135,6 +154,7 @@ def build_state(
     controller = InputController(backend, tap_ms=tap_ms)
     store = PanelStore(settings.panels_dir, settings.trash_dir)
     user = load_user_settings(settings.user_settings_path)
+    store.active_sets = user.active_sets
     if SAMPLE_ID not in user.samples:
         try:
             store.install_sample()
@@ -153,11 +173,14 @@ def build_state(
     hub.language = user.forced_language
     windows = _sample_windows if fake_input else open_windows
     state = AppState(settings, backend, controller, store, hub, devices, pairing, user, windows)
+    state.remember_active_sets()
     state.voice = Voice(
         settings.data_dir / "voice",
         lambda: state.user,
         lambda: _in_loop(state, _call(hub.voice_commands), []),
-        lambda button, phrase: _in_loop(state, hub.press_by_voice(*button, phrase), "input_error"),
+        lambda target, phrase: _in_loop(
+            state, hub.press_by_voice(*target.button, phrase, version=target.version), "input_error"
+        ),
         # Test mode stays on the PC: the model is not fetched.
         fetch=_no_model if fake_input else fetch_model,
         # A key the program holds down itself, for a button, is not the user talking.

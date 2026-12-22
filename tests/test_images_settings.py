@@ -5,7 +5,7 @@ import os
 import time
 
 import pytest
-from conftest import phone_key
+from conftest import panel_headers, phone_key
 from fastapi.testclient import TestClient
 
 from game_remote.panels import MAX_IMAGE_BYTES, image_extension
@@ -99,7 +99,9 @@ def test_picture_and_cover_reach_the_phone(client, state):
     panel.pop("id")
     panel["cover"] = cover
     panel["buttons"][0]["image"] = image
-    assert client.put("/api/panels/demo", json=panel, headers=ORIGIN).status_code == 200
+    assert (
+        client.put("/api/panels/demo", json=panel, headers=panel_headers(client)).status_code == 200
+    )
 
     public = state.store.public()[0]
     assert public["cover"].split("?")[0] == f"/panel-files/demo/{cover}"
@@ -123,7 +125,9 @@ def test_background_reaches_the_phone_and_is_kept_as_a_used_picture(client, stat
     panel = demo(client)
     panel.pop("id")
     panel |= {"background": background, "shape": "square"}
-    assert client.put("/api/panels/demo", json=panel, headers=ORIGIN).status_code == 200
+    assert (
+        client.put("/api/panels/demo", json=panel, headers=panel_headers(client)).status_code == 200
+    )
     saved = demo(client)
     assert (saved["background"], saved["shape"]) == (background, "square")
 
@@ -132,11 +136,11 @@ def test_background_reaches_the_phone_and_is_kept_as_a_used_picture(client, stat
     assert public["background"].split("?")[0] == f"/panel-files/demo/{background}"
     assert phone.get(public["background"]).content == WEBP
     # Old, but in use: the next save does not take it for a leftover.
-    client.put("/api/panels/demo", json=panel, headers=ORIGIN)
+    client.put("/api/panels/demo", json=panel, headers=panel_headers(client))
     assert (folder / background).exists()
 
     panel["background"] = None
-    client.put("/api/panels/demo", json=panel, headers=ORIGIN)
+    client.put("/api/panels/demo", json=panel, headers=panel_headers(client))
     assert state.store.public()[0]["background"] is None
     assert phone.get(f"/panel-files/demo/{background}").status_code == 404
 
@@ -152,7 +156,7 @@ def test_replaced_pictures_are_removed_later_and_own_files_never(client, state):
 
     panel = demo(client)
     panel.pop("id")
-    client.put("/api/panels/demo", json=panel, headers=ORIGIN)
+    client.put("/api/panels/demo", json=panel, headers=panel_headers(client))
     left = sorted(p.name for p in folder.iterdir())
     assert old not in left  # unused and old: removed
     assert fresh in left  # unused but just uploaded: the page may still save it

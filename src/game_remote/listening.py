@@ -37,7 +37,7 @@ from pathlib import Path
 
 from game_remote import __version__
 from game_remote.saying import REFUSED, Speaker, sound_devices
-from game_remote.voice import grammar, heard, nearest
+from game_remote.voice import VoiceTarget, grammar, heard, nearest
 
 log = logging.getLogger(__name__)
 
@@ -354,15 +354,23 @@ class Listener(threading.Thread):
                             continue
                         taken[:] = list(before)
                         self._on = True
-                        self._state("listening", "")
                         began = time.monotonic()
+                        # A set switched while the user speaks must never receive
+                        # a phrase intended for the previous set. The hub checks
+                        # that the original set is still active before pressing.
+                        try:
+                            commands = self._commands()
+                        except Exception:
+                            log.exception("Could not read voice commands")
+                            commands = []
+                        self._state("listening", "")
                         while self._held() and time.monotonic() - began < LONGEST:
                             time.sleep(0.01)
                         long_enough = time.monotonic() - began >= SHORTEST
                         self._quit.wait(AFTER)
                         self._on = False
                         if long_enough:  # else the key was only touched: nothing was said
-                            self._hear(engine, b"".join(taken))
+                            self._hear(engine, b"".join(taken), commands)
                         while self._held():  # a key that stays down says nothing new
                             time.sleep(0.01)
                         self._state("ready", "")
@@ -384,9 +392,8 @@ class Listener(threading.Thread):
     def _held(self) -> bool:
         return self._talking() and not self._quit.is_set()
 
-    def _hear(self, engine: Engine, sound: bytes) -> None:
+    def _hear(self, engine: Engine, sound: bytes, commands: list[tuple[object, str]]) -> None:
         try:
-            commands = self._commands()
             listened = grammar([phrase for _, phrase in commands], engine.knows)
             text = engine.hear(sound, listened) if commands else ""
             known = set(listened)
@@ -406,7 +413,7 @@ class Listener(threading.Thread):
                 "loudness": round(loudness(sound), 3),
                 # Without a game whose window is active nothing can be said.
                 "game": bool(commands),
-                "button": button,
+                "button": button.button if isinstance(button, VoiceTarget) else button,
                 "reason": reason,
             },
             sound,
@@ -592,7 +599,7 @@ class Voice:
         return self._commands()
 
     def _press_now(self, button: object, phrase: str) -> str | None:
-        return None if self._checked_now else self._press(button, phrase)
+        return None if self._checked_now or self.checked() else self._press(button, phrase)
 
     def _tried(self, said: dict, sound: bytes) -> None:
         try:

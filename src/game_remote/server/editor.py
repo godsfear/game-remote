@@ -7,11 +7,12 @@ import base64
 import io
 import logging
 import os
+import re
 import sys
 from typing import Literal
 
 import segno
-from fastapi import Body, FastAPI, HTTPException, Path, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
@@ -40,6 +41,7 @@ from game_remote.panels import (
     NewerFormat,
     Panel,
     SameName,
+    TargetChanged,
     image_extension,
     pack_set,
     short_error,
@@ -247,16 +249,20 @@ def create_editor_app(state: AppState) -> FastAPI:
 
     # -- panels ------------------------------------------------------------------
 
+    def choices_reply() -> dict:
+        return {"alternatives": state.store.alternatives(), "revision": state.store.revision}
+
     def panels_reply() -> dict:
         store = state.store
         return {
             "panels": [p.full() for p in store.panels.values()],
+            "panel_versions": {p.id: p.version for p in store.panels.values()},
             # Panel id -> file name -> the time of the picture, for its address.
             "versions": {p.id: p.versions() for p in store.panels.values()},
             # Panel id -> button id -> what is wrong with its voice command.
             "voice": {p.id: advice(p.panel, state.voice.knows()) for p in store.panels.values()},
             "errors": store.errors,
-            "revision": store.revision,
+            **choices_reply(),
         }
 
     @app.get("/api/panels")
@@ -274,31 +280,102 @@ def create_editor_app(state: AppState) -> FastAPI:
             "modifiers": list(MODIFIERS),
         }
 
-    @app.post("/api/panels", status_code=201)
+    # Import runs in a worker. Keep other editor writes out of the gap
+    # between checking the version and moving the confirmed folder to trash.
+    panel_writes = asyncio.Lock()
+
+    async def editing():
+        async with panel_writes:
+            yield
+
+    # A tab can close after a PUT was committed but before it received the
+    # response. Only the exact result of that PUT gets this additional tag.
+    last_save: dict[str, tuple[str, str]] = {}
+
+    def check_version(request: Request, panel_id: str) -> None:
+        condition = request.headers.get("if-match")
+        if not condition:
+            raise HTTPException(status_code=428, detail="panel_version_required")
+        tags = {item.strip() for item in condition.split(",")}
+        loaded = state.store.get(panel_id)
+        if loaded:
+            previous = last_save.get(panel_id)
+            matches = f'"{loaded.version}"' in tags
+            if request.method == "PUT" and previous and previous[1] == loaded.version:
+                matches |= previous[0] in tags
+            if matches and state.store.matches_version(panel_id, loaded.version):
+                return
+        raise HTTPException(status_code=412, detail="panel_changed")
+
+    @app.post("/api/panels", status_code=201, dependencies=[Depends(editing)])
     async def create_panel(body: NewPanel) -> dict:
         panel_id = state.store.create(body.name.strip() or "Panel")
-        await state.hub.broadcast_panels()
+        await state.publish_panels()
         return {"id": panel_id, **panels_reply()}
 
-    @app.put("/api/panels/{panel_id}")
-    async def save_panel(panel_id: str, body: dict = BODY) -> Response:
+    @app.post("/api/panels/{panel_id}/activate", dependencies=[Depends(editing)])
+    async def activate_set(panel_id: str, request: Request) -> dict:
+        store = state.store
+        loaded = store.get(panel_id)
+        if loaded is None:
+            raise HTTPException(status_code=404)
+        check_version(request, panel_id)
+        previous = store.revision
+        if not store.active(panel_id):
+            choices = {**store.active_sets, loaded.game: panel_id}
+            # A failed write must not change what any device controls.
+            try:
+                state.save_active_sets(choices)
+            except OSError as exc:
+                log.exception("Could not activate the set")
+                raise HTTPException(status_code=500, detail="activation_failed") from exc
+            store.active_sets = choices
+            store.revision += 1
+            await state.hub.broadcast_panels()
+        return {"previous_revision": previous, **choices_reply()}
+
+    @app.put("/api/panels/{panel_id}", dependencies=[Depends(editing)])
+    async def save_panel(panel_id: str, request: Request, body: dict = BODY) -> Response:
         if not state.store.exists(panel_id):
             raise HTTPException(status_code=404)
         try:
             panel = Panel.model_validate(body)
         except ValidationError as exc:
             return JSONResponse({"error": short_error(exc)}, status_code=422)
+        # A known broken file has no editable snapshot. Its explicit repair
+        # must not accept a stale version from a previously open tab.
+        if panel_id not in state.store.errors or "if-match" in request.headers:
+            check_version(request, panel_id)
+        previous = state.store.revision
         state.store.save(panel_id, panel)
-        await state.hub.broadcast_panels()
+        saved = state.store.get(panel_id)
+        last_save.pop(panel_id, None)
+        save_id = request.headers.get("x-save-id", "")
+        if saved and re.fullmatch(r"[0-9a-f]{32}", save_id):
+            last_save[panel_id] = (f'"save-{save_id}"', saved.version)
+        await state.publish_panels()
+        if saved is None:
+            raise HTTPException(status_code=500, detail="panel_unavailable")
         said = advice(panel, state.voice.knows())
-        reply = {"ok": True, "revision": state.store.revision, "voice": said}
-        return JSONResponse(reply)
+        return JSONResponse(
+            {
+                "ok": True,
+                "voice": said,
+                "version": saved.version,
+                "previous_revision": previous,
+                **choices_reply(),
+            }
+        )
 
-    @app.delete("/api/panels/{panel_id}")
-    async def delete_panel(panel_id: str) -> dict:
+    @app.delete("/api/panels/{panel_id}", dependencies=[Depends(editing)])
+    async def delete_panel(panel_id: str, request: Request) -> dict:
+        if state.store.get(panel_id) is None:
+            raise HTTPException(status_code=404)
+        check_version(request, panel_id)
         if not state.store.delete(panel_id):
             raise HTTPException(status_code=404)
-        await state.hub.broadcast_panels()
+        last_save.pop(panel_id, None)
+        await state.publish_panels()
         return {"ok": True, "revision": state.store.revision}
 
     @app.post("/api/panels/{panel_id}/images", status_code=201)
@@ -308,7 +385,8 @@ def create_editor_app(state: AppState) -> FastAPI:
         if data is None:
             return JSONResponse({"error": "too_large"}, status_code=413)
         try:
-            name = state.store.add_image(panel_id, data)
+            async with panel_writes:
+                name = state.store.add_image(panel_id, data)
         except KeyError:
             raise HTTPException(status_code=404) from None
         except ImageError as exc:
@@ -337,35 +415,47 @@ def create_editor_app(state: AppState) -> FastAPI:
         languages: str | None = LANGUAGES,
         same_name: str = SAME_NAME,
         macros: str = MACROS,
+        target: str | None = None,
     ) -> Response:
         """The body is the zip of a set. It becomes a game in the first of
         ``languages`` the set has. When a game of that name is here already,
         the reply is 409 with that game, and the page sends the file again
-        with ``same_name`` set to "replace" or "add"."""
+        with ``same_name`` set to "replace" and the returned target, or "add"."""
         data = await body_within(request, MAX_SET_BYTES)
         if data is None:
             return JSONResponse({"error": "the file is too large"}, status_code=413)
-        return await install(data, languages, same_name, macros)
+        return await install(data, languages, same_name, macros, target)
 
-    async def install(data: bytes, languages: str | None, same_name: str, macros: str) -> Response:
+    async def install(
+        data: bytes, languages: str | None, same_name: str, macros: str, target: str | None
+    ) -> Response:
         """Makes a game of the zip of a set, whether a file or the catalogue gave it."""
         wanted = languages.split(",") if languages else []
         try:
             # Unpacking takes a while for a large set; a thread keeps the phones served.
-            panel_id = await asyncio.to_thread(
-                state.store.import_set,
-                data,
-                *wanted,
-                same_name=same_name,
-                macros=macros == "allow",
-            )
+            async with panel_writes:
+                panel_id = await asyncio.to_thread(
+                    state.store.import_set,
+                    data,
+                    *wanted,
+                    same_name=same_name,
+                    target=target,
+                    macros=macros == "allow",
+                )
         except HasMacros as found:
             # The PC changes nothing: the page asks whether the macros are welcome.
             asked = {"error": "macros", "count": found.count, "window": found.window}
             return JSONResponse(asked, status_code=409)
         except SameName as twin:
-            found = {"error": "same_name", "id": twin.panel_id, "name": twin.name}
+            found = {
+                "error": "same_name",
+                "id": twin.panel_id,
+                "name": twin.name,
+                "target": twin.target,
+            }
             return JSONResponse(found, status_code=409)
+        except TargetChanged:
+            return JSONResponse({"error": "target_changed"}, status_code=409)
         except NewerFormat:
             # Not a reason in words, like the others: the page says it in its language.
             return JSONResponse({"error": "newer_version"}, status_code=422)
@@ -375,7 +465,7 @@ def create_editor_app(state: AppState) -> FastAPI:
             log.exception("Could not write the imported set")
             reason = exc.strerror or str(exc)
             return JSONResponse({"error": f"the game was not written: {reason}"}, status_code=500)
-        await state.hub.broadcast_panels()
+        await state.publish_panels()
         return JSONResponse({"id": panel_id, **panels_reply()}, status_code=201)
 
     # -- the catalogue: sets the PC takes from GitHub -----------------------------
@@ -440,6 +530,7 @@ def create_editor_app(state: AppState) -> FastAPI:
         languages: str | None = LANGUAGES,
         same_name: str = SAME_NAME,
         macros: str = MACROS,
+        target: str | None = None,
     ) -> Response:
         """Takes a set of the catalogue and makes a game of it, with the same
         questions as a file: see ``import_set``. The list is asked for anew, so
@@ -465,7 +556,7 @@ def create_editor_app(state: AppState) -> FastAPI:
         data = await from_github(lambda: fetch_set(state.download, one))
         if isinstance(data, Response):
             return data
-        return await install(data, languages, same_name, macros)
+        return await install(data, languages, same_name, macros, target)
 
     def autostart() -> bool | None:
         """Whether Windows starts the program at sign-in. None: this copy

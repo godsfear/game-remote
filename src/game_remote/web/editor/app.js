@@ -7,6 +7,7 @@ import {
 
 const SAVE_DELAY_MS = 400;
 const PANEL_STORE = 'gameRemote.editor.panel';
+const DRAFT_PREFIX = 'gameRemote.editor.pending.';
 const IMAGE_MAX_SIDE = 512; // pictures are shrunk to this before upload
 const BACKGROUND_MAX_SIDE = 1920; // a background fills the whole phone screen
 const MAX_SCREENS = 8; // the PC accepts no more
@@ -21,6 +22,9 @@ const el = Object.fromEntries([
   'game-name', 'game-about', 'open-catalogue', 'catalogue-dialog', 'catalogue-state',
   'catalogue-list', 'catalogue-page', 'catalogue-close', 'columns', 'columns-less',
   'columns-more', 'delete-game', 'buttons-card',
+  'set-choice', 'set-status', 'activate-set',
+  'conflict-dialog', 'conflict-text', 'conflict-replace',
+  'recover-dialog', 'recover-text',
   'button-list', 'add-button', 'button-card', 'button-label', 'combo', 'record', 'combo-error',
   'manual', 'manual-key', 'button-type', 'type-hint', 'colors', 'duplicate-button',
   'delete-button', 'preview-card', 'rotate', 'phone', 'phone-name', 'preview', 'preview-empty',
@@ -55,7 +59,9 @@ const store = {
 
 let panels = []; // as the PC stores them, plus buttons that have no keys yet
 let panelErrors = {};
+let alternatives = new Map(); // panel id -> active id, only for games with several sets
 let versions = {}; // panel id -> file name -> the time of the picture on the PC
+let panelVersions = new Map(); // version of the snapshot each draft started from
 let revision = 0; // the last state of the panel files this page knows
 let currentId = store.get(PANEL_STORE);
 let selectedId = null; // the button being edited
@@ -79,6 +85,12 @@ let saving = null; // the save that runs now, as a promise
 let savingCheck = false; // the box of the update check is being saved
 let savingAutostart = false; // and the box of the start with Windows
 const dirty = new Set(); // ids of panels with changes not yet on the PC
+const pending = new Map(); // panel id -> unique id of this tab's in-flight PUT
+const draftKeys = new Map();
+
+function newSaveId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+}
 
 // The name of each kind of button; its hint has the same key with "Hint".
 const TYPE_TEXTS = {
@@ -101,7 +113,7 @@ async function api(path, options = {}) {
   const init = { ...options };
   if (init.body !== undefined) {
     init.body = JSON.stringify(init.body);
-    init.headers = { 'Content-Type': 'application/json' };
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
   }
   const response = await fetch(path, init);
   let data = null;
@@ -140,6 +152,12 @@ function setSaveState(state, detail = '') {
   el['save-state'].textContent = state ? t(`editor.save.${state}`) + (detail ? ` ${detail}` : '') : '';
 }
 
+// A focused field must follow a newly loaded snapshot too. Assigning only
+// when the text changed preserves the caret during local edits and redraws.
+function showField(id, value) {
+  if (el[id].value !== value) el[id].value = value;
+}
+
 // ---- loading and saving ----------------------------------------------------
 
 // What is wrong with the way a voice command is written, as the PC judges it
@@ -156,21 +174,40 @@ function voiceTrouble(text) {
 // A voice command the PC takes: written right, and with a word to say.
 const saidRight = (text) => !voiceTrouble(text) && /[\p{L}\p{N}]/u.test(text);
 
-function takePanels(data) {
+function takeChoices(data) {
+  alternatives = new Map(Object.entries(data.alternatives || {}));
+  // A partial response cannot acknowledge edits in another tab we never saw.
+  if (data.panels || data.previous_revision === revision) revision = data.revision;
+}
+
+function matchPanel(id) {
+  return { 'If-Match': `"${panelVersions.get(id)}"` };
+}
+
+function takePanels(data, failed = []) {
   // A game whose changes did not reach the PC keeps what the page has.
-  const unsaved = new Map(panels.filter((panel) => dirty.has(panel.id)).map((panel) => [panel.id, panel]));
+  const unsaved = new Map(panels.filter((panel) => dirty.has(panel.id) || failed.includes(panel.id))
+    .map((panel) => [panel.id, panel]));
   panels = data.panels.map((panel) => unsaved.get(panel.id) || panel);
+  const nextVersions = new Map(Object.entries(data.panel_versions));
+  for (const [id, draft] of unsaved) {
+    if (!nextVersions.has(id)) panels.push(draft);
+    nextVersions.set(id, panelVersions.get(id));
+  }
+  panelVersions = nextVersions;
   panelErrors = data.errors;
+  takeChoices(data);
   versions = data.versions || {};
   voiceAdvice = data.voice || {};
-  revision = data.revision;
   if (!currentPanel()) currentId = panels[0]?.id || null;
   if ((selectedButton()?.screen || 0) !== currentScreen()) selectedId = null;
   renderAll();
 }
 
 async function loadPanels() {
-  takePanels(await api('/api/panels'));
+  const before = revision;
+  const data = await api('/api/panels');
+  if (revision === before && !saving) takePanels(data);
 }
 
 function changed() {
@@ -252,6 +289,31 @@ function save() {
   return saving;
 }
 
+async function resolveConflict(panel, failed) {
+  const data = await api('/api/panels');
+  const version = data.panel_versions[panel.id];
+  const dialog = el['conflict-dialog'];
+  el['conflict-text'].textContent = t('editor.conflict', { name: panel.name, id: panel.id });
+  el['conflict-replace'].hidden = !version;
+  dialog.returnValue = 'keep';
+  const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+  dialog.showModal();
+  await closed;
+  if (dialog.returnValue === 'reload') {
+    dirty.delete(panel.id);
+    forgetDraft(panel.id);
+    takePanels(data, failed);
+    return true;
+  }
+  if (dialog.returnValue === 'replace' && version) {
+    // Only override the version that was current when the dialog opened.
+    panelVersions.set(panel.id, version);
+    dirty.add(panel.id);
+    return true;
+  }
+  return false;
+}
+
 async function writeChanges() {
   // Panels that did not reach the PC stay marked as changed: the next change
   // or closing the tab tries again, and until then the page does not replace
@@ -270,12 +332,29 @@ async function writeChanges() {
         continue;
       }
       try {
-        const result = await api(`/api/panels/${id}`, { method: 'PUT', body: forFile(panel) });
-        revision = result.revision;
+        const saveId = newSaveId();
+        pending.set(id, saveId);
+        const result = await api(`/api/panels/${id}`, {
+          method: 'PUT', headers: { ...matchPanel(id), 'X-Save-Id': saveId }, body: forFile(panel),
+        });
+        panelVersions.set(id, result.version);
+        if (!dirty.has(id)) forgetDraft(id);
+        takeChoices(result);
+        renderGames();
+        fillSetChoice();
         voiceAdvice[id] = result.voice || {};
       } catch (error) {
-        if (error.status !== 404) failed.push(id); // 404: the game was deleted meanwhile
-        problem = error.message;
+        if (error.status === 412 || error.status === 404) {
+          // Keep the draft and its original version on cancellation or network failure.
+          try {
+            if (await resolveConflict(panel, failed)) continue;
+          } catch { /* the PC could not be reached */ }
+          dirty.delete(id);
+          problem = t('editor.draftKept');
+        } else problem = error.message;
+        failed.push(id);
+      } finally {
+        pending.delete(id);
       }
     }
   } finally {
@@ -298,10 +377,13 @@ function renderGames() {
       cover.style.backgroundImage = imageUrl(panel, panel.cover);
       button.append(cover);
     }
-    button.append(
-      node('span', 'name', panel.name || t('editor.unnamed')),
-      node('span', 'count', String(panel.buttons.length)),
-    );
+    const name = node('span', 'name', panel.name || t('editor.unnamed'));
+    if (alternatives.has(panel.id)) {
+      const active = alternatives.get(panel.id) === panel.id;
+      const state = t(active ? 'editor.activeSet' : 'editor.inactiveSet');
+      name.append(node('small', active ? 'set-state active' : 'set-state', `${state} · ${panel.id}`));
+    }
+    button.append(name, node('span', 'count', String(panel.buttons.length)));
     button.addEventListener('click', () => selectPanel(panel.id));
     const li = node('li');
     li.append(button);
@@ -312,6 +394,45 @@ function renderGames() {
     li.append(node('span', '', `${id} — ${t('editor.panelError')}`), node('small', '', error));
     return li;
   }));
+}
+
+function fillSetChoice() {
+  const panel = currentPanel();
+  const id = alternatives.get(panel?.id);
+  el['set-choice'].hidden = !id;
+  if (!id) return;
+  const active = panels.find((p) => p.id === id);
+  el['activate-set'].hidden = panel === active;
+  if (!active) {
+    el['set-status'].textContent = t('editor.setUnavailable', { id });
+    return;
+  }
+  el['set-status'].textContent = panel === active
+    ? t('editor.setInUse', { game: panel.window || panel.name })
+    : t('editor.setOnStandby', { name: active.name, id: active.id });
+}
+
+async function activateSet() {
+  const id = currentId;
+  el['activate-set'].disabled = true;
+  try {
+    await save();
+    if (dirty.size || currentId !== id || !alternatives.has(id)) return;
+    const data = await api(`/api/panels/${id}/activate`, { method: 'POST', headers: matchPanel(id) });
+    // Keep unfinished buttons and edits made while the request was in flight.
+    takeChoices(data);
+    renderGames();
+    fillSetChoice();
+  } catch (error) {
+    if (error.status === 412 || error.status === 404) {
+      await loadPanels();
+      throw new Error(t('editor.activationConflict'));
+    }
+    if (error.status === 500) throw new Error(t('editor.activateFailed'));
+    throw error;
+  } finally {
+    el['activate-set'].disabled = false;
+  }
 }
 
 function selectPanel(id) {
@@ -339,10 +460,21 @@ async function addGame() {
 
 async function deleteGame() {
   const panel = currentPanel();
-  if (!panel || !window.confirm(t('editor.confirmDeleteGame', { name: panel.name }))) return;
-  clearTimeout(saveTimer);
-  dirty.delete(panel.id);
-  await api(`/api/panels/${panel.id}`, { method: 'DELETE' });
+  if (!panel) return;
+  if (saving) await saving;
+  if (currentPanel() !== panel) return;
+  const headers = matchPanel(panel.id);
+  if (!window.confirm(t('editor.confirmDeleteGame', { name: panel.name }))) return;
+  const hadDraft = dirty.delete(panel.id);
+  try {
+    await api(`/api/panels/${panel.id}`, { method: 'DELETE', headers });
+  } catch (error) {
+    if (hadDraft) dirty.add(panel.id);
+    if (error.status !== 412 && error.status !== 404) throw error;
+    await loadPanels();
+    throw new Error(t('editor.deleteConflict'));
+  }
+  forgetDraft(panel.id);
   currentId = null;
   screen = 0;
   await loadPanels();
@@ -405,7 +537,8 @@ async function importSet(answers = {}) {
   if (!importing) return;
   importAnswers = { ...importAnswers, ...answers };
   const query = `languages=${wantedLanguages().join(',')}&same_name=${importAnswers.sameName}`
-    + `&macros=${importAnswers.macros}`;
+    + `&macros=${importAnswers.macros}`
+    + (importAnswers.sameName === 'replace' ? `&target=${encodeURIComponent(importAnswers.target)}` : '');
   let response;
   let data = null;
   // At once, before anything is waited for: a second click finds the button off.
@@ -425,16 +558,19 @@ async function importSet(answers = {}) {
     return;
   }
   if (response.status === 409 && data?.error === 'same_name') {
-    el['same-text'].textContent = t('editor.sameName', { name: data.name });
+    importAnswers.target = data.target;
+    el['same-text'].textContent = t('editor.sameName', { name: data.name, id: data.id });
     el['same-dialog'].returnValue = '';
     el['same-dialog'].showModal();
     return;
   }
+  if (data?.error === 'target_changed') throw new Error(t('editor.targetChanged'));
   if (data?.error === 'newer_version') throw new Error(t('editor.newerSet'));
   if (CATALOGUE_PROBLEMS[data?.error]) throw new Error(t(CATALOGUE_PROBLEMS[data.error]));
   if (!response.ok) throw new Error(`${t('editor.importError')} ${data?.error || response.status}`);
   if (el['catalogue-dialog'].open) el['catalogue-dialog'].close();
   dirty.delete(data.id); // a game that was replaced is what the set says now
+  forgetDraft(data.id);
   currentId = data.id;
   selectedId = null;
   screen = 0;
@@ -541,8 +677,9 @@ function fillGameForm() {
   for (const id of ['game-card', 'buttons-card', 'preview-card']) el[id].hidden = !panel;
   el['no-game'].hidden = Boolean(panel);
   if (!panel) return;
-  if (document.activeElement !== el['game-name']) el['game-name'].value = panel.name;
-  if (document.activeElement !== el['game-about']) el['game-about'].value = panel.about || '';
+  showField('game-name', panel.name);
+  fillSetChoice();
+  showField('game-about', panel.about || '');
   el.columns.textContent = String(panel.columns);
   el['columns-less'].disabled = panel.columns <= 1;
   el['columns-more'].disabled = panel.columns >= 8;
@@ -628,9 +765,7 @@ function renderScreens() {
   el['add-screen'].disabled = names.length >= MAX_SCREENS;
   for (const id of ['screen-tabs', 'screen-row', 'screens-hint']) el[id].hidden = !names.length;
   renderTabs(el['screen-tabs'], names, currentScreen(), showScreen);
-  if (names.length && document.activeElement !== el['screen-name']) {
-    el['screen-name'].value = panel.screens[currentScreen()];
-  }
+  if (names.length) showField('screen-name', panel.screens[currentScreen()]);
 }
 
 function showScreen(index) {
@@ -800,7 +935,7 @@ function fillButtonForm() {
   const button = selectedButton();
   el['button-card'].hidden = !button;
   if (!button) return;
-  if (document.activeElement !== el['button-label']) el['button-label'].value = button.label;
+  showField('button-label', button.label);
   renderSteps(button);
   showCombo();
   for (const choice of el['button-type'].children) {
@@ -848,7 +983,7 @@ const VOICE_FIELDS = [
 function fillVoice(button) {
   const toggle = button.type === 'toggle';
   for (const [id, field] of VOICE_FIELDS) {
-    if (document.activeElement !== el[id]) el[id].value = button[field] || '';
+    showField(id, button[field] || '');
     if (id === 'voice-command') el[id].placeholder = button.label.toLowerCase();
     else if (field.startsWith('reply')) el[id].placeholder = button.label;
   }
@@ -1657,6 +1792,7 @@ function reportImport(action) {
 }
 
 el['add-game'].addEventListener('click', report(addGame));
+el['activate-set'].addEventListener('click', report(activateSet));
 el['delete-game'].addEventListener('click', report(deleteGame));
 el['export-set'].addEventListener('click', askExportLanguage);
 el['export-dialog'].addEventListener('close', report(exportSet));
@@ -1885,18 +2021,80 @@ el['voice-fetch'].addEventListener('click', report(async () => {
 el['open-folder'].addEventListener('click', report(() => api('/api/open-panels-folder', { method: 'POST' })));
 el.release.addEventListener('click', report(() => api('/api/release-keys', { method: 'POST' }).then(refresh)));
 el.quit.addEventListener('click', () => api('/api/quit', { method: 'POST' }).then(refresh, refresh));
-// Do not lose the last edit when the tab is closed right after typing.
-window.addEventListener('pagehide', () => {
-  for (const id of dirty) {
-    const panel = panels.find((candidate) => candidate.id === id);
-    if (panel?.name.trim()) {
-      fetch(`/api/panels/${id}`, {
-        method: 'PUT',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(forFile(panel)),
-      });
+// Each tab owns its own drafts. A keepalive request can be refused, cancelled,
+// or too large to send. Leave a copy until a save is confirmed or discarded.
+function forgetDraft(id) {
+  const key = draftKeys.get(id);
+  if (!key) return;
+  try { localStorage.removeItem(key); } catch { /* storage disabled */ }
+  draftKeys.delete(id);
+}
+
+function keepDraft(panel) {
+  const key = draftKeys.get(panel.id) || DRAFT_PREFIX + newSaveId();
+  const draft = { panel, version: panelVersions.get(panel.id) };
+  try {
+    localStorage.setItem(key, JSON.stringify(draft));
+    draftKeys.set(panel.id, key);
+  } catch { /* still attempt the keepalive write */ }
+}
+
+async function recoverDrafts() {
+  let keys;
+  try { keys = Object.keys(localStorage).filter((key) => key.startsWith(DRAFT_PREFIX)); }
+  catch { return; }
+  for (const key of keys) {
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(key)); } catch { continue; }
+    const panel = draft?.panel;
+    if (!panel || typeof draft.version !== 'string' || dirty.has(panel.id)) continue;
+    const index = panels.findIndex((p) => p.id === panel.id);
+    if (index < 0) continue; // never recreate a removed game
+    try {
+      if (JSON.stringify(forFile(panels[index])) === JSON.stringify(forFile(panel))) {
+        localStorage.removeItem(key); // the last write arrived after the tab closed
+        continue;
+      }
+    } catch { continue; }
+    const dialog = el['recover-dialog'];
+    el['recover-text'].textContent = t('editor.recover', { name: panel.name, id: panel.id });
+    dialog.returnValue = 'later';
+    const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue === 'discard') {
+      try { localStorage.removeItem(key); } catch { /* storage disabled */ }
+    } else if (dialog.returnValue === 'restore') {
+      // Use the original version. An intervening edit still needs confirmation.
+      draftKeys.set(panel.id, key);
+      panelVersions.set(panel.id, draft.version);
+      panels[index] = panel;
+      selectPanel(panel.id);
+      renderAll();
+      dirty.add(panel.id);
+      await save();
     }
+  }
+}
+
+window.addEventListener('pagehide', () => {
+  for (const id of new Set([...dirty, ...pending.keys()])) {
+    const panel = panels.find((candidate) => candidate.id === id);
+    if (!panel) continue;
+    keepDraft(panel);
+    if (!panel.name.trim()) continue;
+    const headers = matchPanel(id);
+    // Either this request wins the race, or it follows this tab's own PUT.
+    // Any other tab's save invalidates both tags.
+    if (pending.has(id)) headers['If-Match'] += `, "save-${pending.get(id)}"`;
+    fetch(`/api/panels/${id}`, {
+      method: 'PUT',
+      keepalive: true,
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(forFile(panel)),
+    }).then((response) => {
+      if (response.ok) forgetDraft(id);
+    }).catch(() => {}); // offer the draft next time
   }
 });
 
@@ -1934,6 +2132,7 @@ async function start() {
     return option;
   }));
   await loadPanels();
+  await recoverDrafts();
   loadLinks().catch(() => {});
   refresh();
   setInterval(refresh, 1500);

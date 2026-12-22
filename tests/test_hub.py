@@ -14,6 +14,7 @@ from game_remote.hub import CLOSE_BAD_KEY, CLOSE_TIMEOUT
 from game_remote.input import InputError
 from game_remote.input.windows import ForegroundInfo
 from game_remote.server.remote import create_remote_app
+from game_remote.voice import heard
 
 PHONE = ("192.168.1.50", 50000)
 
@@ -611,6 +612,9 @@ def test_a_macro_runs_only_in_the_window_of_its_game(state, tmp_path):
         # A game without a window: a macro could press its keys anywhere.
         assert press(ws, "down", "dock")["reason"] == "no_window"
         add_macro(state, tmp_path, steps)
+        assert press(ws, "down", "dock")["reason"] == "unknown_button"
+    with connect(state) as ws:
+        hello(ws, state)
         state.hub.foreground = foreground("chrome.exe")
         assert press(ws, "down", "dock", message_id=2)["reason"] == "not_focused"
         assert trace(state) == [] and state.hub.macros == {}
@@ -759,3 +763,48 @@ def test_a_command_said_again_stops_its_macro(state, tmp_path):
     assert trace(state) == ["+KeyW", "-KeyW"] and hub.macros == {}
     # The player ended it: like a second touch of a phone, it is no news.
     assert [(press["voice"], press["stopped"]) for press in hub.recent] == [(True, False)]
+
+
+def test_voice_uses_one_set_and_a_switch_ends_its_macro(state, tmp_path):
+    add_macro(state, tmp_path, [{"keys": "KeyW", "hold": 4000}, {"keys": "KeyE"}])
+    hub = state.hub
+    store = state.store
+    demo = store.get("demo").panel
+    store.save("other", demo.model_copy(update={"name": "Other", "window": "x4.EXE"}))
+    hub.foreground = foreground("X4.exe")
+
+    async def switch():
+        await state.publish_panels()
+        assert hub.active_panels() == ["demo"]
+        recording = heard("Dock", hub.voice_commands())
+        assert recording.button == ("demo", "dock")
+        assert heard("Dock", hub.panel_commands("other")) == ("other", "dock")
+        assert await hub.press_by_voice("demo", "dock") is None
+        await asyncio.sleep(0.02)
+        assert state.controller.held_keys == {"KeyW"}
+        # Editing an inactive alternative leaves the current game alone.
+        store.save("other", demo.model_copy(update={"name": "New"}))
+        await state.publish_panels()
+        assert state.controller.held_keys == {"KeyW"}
+        store.active_sets = {store.get("other").game: "other"}
+        await state.publish_panels()
+        await asyncio.sleep(0.02)
+        assert not hub.macros and not state.controller.held_keys
+        assert hub.active_panels() == ["other"]
+        assert heard("Dock", hub.voice_commands()).button == ("other", "dock")
+        assert await hub.press_by_voice("demo", "dock") == "unknown_button"
+        hub.foreground = foreground("another.exe")
+        assert not hub.voice_commands()
+        assert await hub.press_by_voice("other", "dock") == "not_focused"
+        hub.foreground = foreground("X4.exe")
+        store.active_sets = {store.get("demo").game: "demo"}
+        await state.publish_panels()
+        assert heard("Dock", hub.voice_commands()).version != recording.version
+        assert (
+            await hub.press_by_voice(*recording.button, version=recording.version)
+            == "unknown_button"
+        )
+        assert not hub.macros
+
+    asyncio.run(switch())
+    assert trace(state) == ["+KeyW", "-KeyW"]

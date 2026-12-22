@@ -53,6 +53,18 @@ def started(data_dir):
     return state
 
 
+def test_upgrading_uses_one_existing_set_and_keeps_it_across_restarts(tmp_path):
+    root = tmp_path / "panels"
+    write_panel(root, "z", MINIMAL | {"window": "X4.exe"})
+    write_panel(root, "b", MINIMAL | {"window": "X4.EXE"})
+    assert started(tmp_path).store.active("b")
+    write_panel(root, "a", MINIMAL | {"window": "x4.exe"})
+    state = started(tmp_path)
+    assert state.store.alternatives() == {"a": "b", "b": "b", "z": "b"}
+    state.store.delete("b")
+    assert state.store.alternatives() == {"a": "a", "z": "a"}
+
+
 def test_first_start_installs_the_ready_made_panel_with_its_pictures(tmp_path):
     state = started(tmp_path)
     assert list(state.store.panels) == [SAMPLE_ID]

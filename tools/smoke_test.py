@@ -282,7 +282,7 @@ def check(program: Program, say=print) -> None:
     say("held key is released when the phone disconnects")
 
     with program.phone() as ws:
-        exchange(ws, {"type": "hello", "key": key})
+        exchange(ws, {"type": "hello", "key": key, "panel_versions": True})
         program.own_panel.write_text(
             json.dumps(OWN_PANEL | {"name": "Smoke test"}), encoding="utf-8"
         )

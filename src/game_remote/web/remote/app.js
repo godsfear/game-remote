@@ -58,7 +58,8 @@ let ws = null;
 let online = false;
 let panels = [];
 let panelId = store.get(PANEL_STORE);
-let activeGames = '[]'; // the games of the window that is active on the PC, as the PC said last
+let unavailable = new Set();
+let activeGames = []; // the games of the window that is active on the PC, as the PC said last
 let quietUntil = 0; // see QUIET_AFTER_FOLLOW_MS
 let nextId = 1;
 let lastPong = 0;
@@ -140,7 +141,12 @@ function showToast(text) {
 }
 
 function currentPanel() {
+  if (unavailable.has(panelId)) return null;
   return panels.find((p) => p.id === panelId) || panels[0] || null;
+}
+
+function canChoosePanel() {
+  return panels.length > (currentPanel() ? 1 : 0);
 }
 
 // The panel as this phone draws one of its screens.
@@ -184,8 +190,8 @@ function connect() {
   ws = socket;
   socket.onopen = () => {
     lastPong = performance.now();
-    const first = key ? { type: 'hello', key } : { type: 'pair', code: pairCode, name: deviceName() };
-    socket.send(JSON.stringify(first));
+    const first = key ? { type: 'hello', key, panel: panelId } : { type: 'pair', code: pairCode, name: deviceName() };
+    socket.send(JSON.stringify({ ...first, panel_versions: true, selective_release: true }));
   };
   socket.onmessage = (event) => { if (socket === ws) onMessage(JSON.parse(event.data)); };
   socket.onclose = (event) => {
@@ -252,16 +258,42 @@ function onMessage(message) {
       retryMs = 500;
       setStatus('online');
     }
-    dropAllPresses();
+    const previous = currentPanel()?.id || panelId;
+    const wasWaiting = unavailable.has(previous);
+    const next = message.panels || [];
+    const replacement = message.replaced?.[previous];
+    if (message.replaced) activeGames = activeGames.map((id) => message.replaced[id] || id);
+    const same = next.find((p) => p.id === previous);
+    const keep = message.type === 'panels' && message.changed && same
+      && !message.changed.includes(previous)
+      && (pressed.size || JSON.stringify(currentPanel()) === JSON.stringify(same));
+    if (!keep) {
+      if (message.type === 'panels') releaseAll();
+      dropAllPresses();
+    }
     if (message.type === 'welcome') {
       // A new connection: the PC knows nothing of a "talk" button held before.
       // Other news leaves it alone: what the PC is not told, it goes on hearing.
       el.talk.classList.remove('down');
       showTalk(message.voice === true);
     }
-    panels = message.panels || [];
+    panels = next;
+    unavailable = new Set(message.unavailable || []);
+    if (!el.list.hidden) {
+      el.list.hidden = true;
+      if (keep) openList();
+    }
+    if (keep) {
+      // Editing a different set must not detach the nodes under our fingers.
+      el.name.classList.toggle('many', canChoosePanel());
+      return;
+    }
+    if (typeof replacement === 'string') panelId = replacement;
     const game = message.type === 'welcome' ? gameToFollow(message.active) : null;
     if (game) follow(game);
+    else if (typeof replacement === 'string') follow(replacement);
+    else if (wasWaiting && same) follow(previous);
+    else if (currentPanel()) openPanel(currentPanel().id);
     else render();
   } else if (message.type === 'active') {
     const game = gameToFollow(message.panels);
@@ -332,7 +364,8 @@ function tell(type, button, node) {
   const id = nextId++;
   waiting.set(id, node);
   if (waiting.size > 50) waiting.delete(waiting.keys().next().value);
-  send({ type, id, panel: currentPanel().id, button: button.id });
+  const panel = currentPanel();
+  send({ type, id, panel: panel.id, version: panel.version, button: button.id });
 }
 
 function press(button, node, pointerId) {
@@ -357,7 +390,9 @@ function press(button, node, pointerId) {
   }
   // A macro that is lit runs: the touch is to end it. The phone says so, and
   // the PC does not start again a macro that ended a moment before.
-  tell(button.type === 'macro' && button.on ? 'stop' : 'down', button, node);
+  // A panels update can keep the DOM and replace the objects receiving "lit".
+  const running = button.type === 'macro' && currentPanel().buttons.find((b) => b.id === button.id)?.on;
+  tell(running ? 'stop' : 'down', button, node);
   buzz(12);
 }
 
@@ -375,7 +410,8 @@ function release(button, pointerId, lifted) {
     }
     return;
   }
-  send({ type: 'up', id: nextId++, panel: currentPanel().id, button: button.id });
+  const panel = currentPanel();
+  send({ type: 'up', id: nextId++, panel: panel.id, version: panel.version, button: button.id });
 }
 
 // Forget every press without telling the PC: used when the connection is gone
@@ -421,7 +457,7 @@ function releaseAll() {
   for (const [buttonId, { node, timer }] of pressed) {
     clearTimeout(timer); // a toggle under a finger is left as it was
     node.classList.remove('down');
-    if (panel) send({ type: 'up', id: nextId++, panel: panel.id, button: buttonId });
+    if (panel) send({ type: 'up', id: nextId++, panel: panel.id, version: panel.version, button: buttonId });
   }
   pressed.clear();
 }
@@ -453,14 +489,14 @@ function listen(node, button) {
 function render() {
   const panel = currentPanel();
   el.name.textContent = panel ? panel.name : 'Game Remote';
-  el.name.classList.toggle('many', panels.length > 1);
+  el.name.classList.toggle('many', canChoosePanel());
   document.title = panel ? `${panel.name} · Game Remote` : 'Game Remote';
   el.grid.replaceChildren();
   showBackground(document.body, panel ? panel.background : null);
   const screens = (panel && panel.screens) || [];
   el.screens.hidden = screens.length < 2;
   if (!panel) {
-    if (key && online) showMessage(t('remote.noPanels'));
+    if (key && online) showMessage(t(unavailable.has(panelId) ? 'remote.unavailable' : 'remote.noPanels'));
     return;
   }
   const screen = currentScreen(panel);
@@ -503,9 +539,8 @@ function openPanel(id) {
 // game the phone keeps the panel the player chose.
 function gameToFollow(ids) {
   if (!Array.isArray(ids)) return null; // the PC cannot tell right now; it will
-  const said = JSON.stringify(ids);
-  if (said === activeGames) return null;
-  activeGames = said;
+  if (ids.length === activeGames.length && ids.every((id, i) => id === activeGames[i])) return null;
+  activeGames = ids;
   if (ids.includes(currentPanel()?.id)) return null;
   return panels.find((panel) => ids.includes(panel.id))?.id || null;
 }
@@ -518,7 +553,7 @@ function follow(game) {
 }
 
 function openList() {
-  if (panels.length < 2) return;
+  if (!canChoosePanel()) return;
   releaseAll();
   el.items.replaceChildren(...panels.map((panel) => {
     const item = document.createElement('li');
@@ -534,7 +569,7 @@ function openList() {
     const name = document.createElement('span');
     name.textContent = panel.name;
     button.append(name);
-    button.setAttribute('aria-selected', String(panel.id === currentPanel().id));
+    button.setAttribute('aria-selected', String(panel.id === currentPanel()?.id));
     button.addEventListener('click', () => openPanel(panel.id));
     item.append(button);
     return item;

@@ -24,7 +24,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -119,14 +119,19 @@ class HasMacros(Exception):
         self.window = window
 
 
+class TargetChanged(Exception):
+    """The set shown in the replacement dialog is no longer current."""
+
+
 class SameName(Exception):
     """An imported set is called like a game that is on the PC already, and
     nobody said yet whether it replaces that game or stands next to it."""
 
-    def __init__(self, panel_id: str, name: str) -> None:
+    def __init__(self, panel_id: str, name: str, target: str) -> None:
         super().__init__(f"a game called {name!r} is here already")
         self.panel_id = panel_id
         self.name = name
+        self.target = target
 
 
 @functools.cache
@@ -253,9 +258,9 @@ class Button(BaseModel):
     def _what_only_a_toggle_has(self) -> Button:
         if self.on and self.type != "toggle":
             raise ValueError('"on" is for a button of the type "toggle"')
-        for field in ("reply_off", "voice_on", "voice_off"):
-            if getattr(self, field) is not None and self.type != "toggle":
-                raise ValueError(f'"{field}" is for a button of the type "toggle"')
+        for name in ("reply_off", "voice_on", "voice_off"):
+            if getattr(self, name) is not None and self.type != "toggle":
+                raise ValueError(f'"{name}" is for a button of the type "toggle"')
         return self
 
     @model_validator(mode="after")
@@ -391,6 +396,16 @@ class LoadedPanel:
     id: str
     folder: Path
     panel: Panel
+    # Valid only for this load of this particular file, including across a
+    # delete/recreate with the same id. Unrelated reloads reuse the instance.
+    version: str = field(default_factory=lambda: secrets.token_hex(16), compare=False)
+
+    @property
+    def game(self) -> str:
+        """Bound sets share an executable. Unbound copies share a display name."""
+        if self.panel.window:
+            return "exe:" + self.panel.window.lower()
+        return "name:" + self.panel.name.strip().casefold()
 
     def _version(self, name: str) -> int | None:
         """A number that changes when the file of the picture does: its time."""
@@ -748,11 +763,13 @@ class PanelStore:
         # Deleted panels are moved here, not erased.
         self.trash = trash or root.parent / "trash"
         self.panels: dict[str, LoadedPanel] = {}
+        self.active_sets: dict[str, str] = {}
         self.errors: dict[str, str] = {}
         # Grows every time the panels are read again; the editor uses it to
         # notice changes it did not make itself.
         self.revision = 0
-        self._signature: tuple = ()
+        self._signature: dict[Path, tuple[int, int]] = {}
+        self._retry_read = False
         # True while import_set works in its thread: the watcher leaves the
         # folder alone, and the new panel is announced once, by the import.
         self._importing = False
@@ -767,51 +784,127 @@ class PanelStore:
             if path.is_file() and not path.parent.name.startswith(".")
         )
 
-    def signature(self) -> tuple:
+    @staticmethod
+    def _stamp(path: Path) -> tuple[int, int]:
+        stat = path.stat()
+        return stat.st_mtime_ns, stat.st_size
+
+    def signature(self) -> dict[Path, tuple[int, int]]:
         """Changes whenever a panel file is added, removed or edited."""
-        result = []
+        result = {}
         for path in self._files():
             try:
-                stat = path.stat()
+                result[path] = self._stamp(path)
             except OSError:
                 continue
-            result.append((str(path), stat.st_mtime_ns, stat.st_size))
-        return tuple(result)
+        return result
 
     def load(self) -> None:
         panels: dict[str, LoadedPanel] = {}
         errors: dict[str, str] = {}
         signature = self.signature()
-        for path in self._files():
+        retry = False
+        for path in signature:
             panel_id = path.parent.name
             if not _ID_RE.match(panel_id):
                 errors[panel_id] = "folder name: use only letters, digits, - and _"
                 continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8-sig"))
-                panels[panel_id] = LoadedPanel(panel_id, path.parent, parse_panel(data))
+                panel = parse_panel(data)
+                old = self.get(panel_id)
+                if old and old.panel == panel and self._signature.get(path) == signature[path]:
+                    panels[panel_id] = old
+                else:
+                    panels[panel_id] = LoadedPanel(panel_id, path.parent, panel)
             except (OSError, ValueError) as exc:
+                retry |= isinstance(exc, OSError)
                 errors[panel_id] = short_error(exc)
-                log.warning("Panel %s was not loaded: %s", panel_id, errors[panel_id])
-        self.panels, self.errors, self._signature = panels, errors, signature
+                if errors[panel_id] != self.errors.get(panel_id):
+                    log.warning("Panel %s was not loaded: %s", panel_id, errors[panel_id])
+        # Preserve the user's choice even if a new alternative sorts first.
+        # On upgrade or removal, use the first remaining folder in stable order.
+        # A broken file must not authorize a different set. A missing file
+        # inside an existing folder may also be an edit in progress.
+        active = {}
+        for game, pid in self.active_sets.items():
+            if pid in panels or not _ID_RE.fullmatch(pid):
+                continue
+            if pid not in errors:
+                try:
+                    (self.root / pid).stat()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue  # The folder itself was removed.
+                except OSError as exc:
+                    errors[pid] = short_error(exc)
+                else:
+                    errors[pid] = f"{PANEL_FILE} is unavailable"
+                retry = True
+            active[game] = pid
+        for loaded in panels.values():
+            if loaded.game not in active or self.active_sets.get(loaded.game) == loaded.id:
+                active[loaded.game] = loaded.id
+        unchanged = (
+            self._retry_read
+            and signature == self._signature
+            and errors == self.errors
+            and active == self.active_sets
+            and panels == self.panels
+        )
+        self._retry_read = retry
+        if unchanged:
+            return
+        self.panels, self.active_sets = panels, active
+        self.errors, self._signature = errors, signature
         self.revision += 1
 
     def reload_if_changed(self) -> bool:
-        if self._importing or self.signature() == self._signature:
+        if self._importing or (not self._retry_read and self.signature() == self._signature):
             return False
+        previous = self.revision
         self.load()
-        return True
+        return previous != self.revision
 
     def get(self, panel_id: str) -> LoadedPanel | None:
         return self.panels.get(panel_id)
 
+    def active(self, panel_id: str) -> LoadedPanel | None:
+        loaded = self.get(panel_id)
+        if loaded and self.active_sets.get(loaded.game) == panel_id:
+            return loaded
+        return None
+
+    def alternatives(self) -> dict[str, str]:
+        """Editor only: map every member of a group to its active set."""
+        groups = {}
+        for p in self.panels.values():
+            groups.setdefault(p.game, []).append(p.id)
+        return {
+            panel_id: self.active_sets[game]
+            for game, ids in groups.items()
+            if len(ids) > 1 or self.active_sets[game] not in ids
+            for panel_id in ids
+        }
+
     def public(self) -> list[dict]:
-        return [p.public() for p in self.panels.values()]
+        return [p.public() for p in self.panels.values() if self.active(p.id)]
 
     # -- changes made by the editor ---------------------------------------------
 
     def exists(self, panel_id: str) -> bool:
         return bool(_ID_RE.match(panel_id)) and (self.root / panel_id / PANEL_FILE).is_file()
+
+    def matches_version(self, panel_id: str, version: str) -> bool:
+        """Include edits the watcher hasn't seen, even with a preserved timestamp."""
+        current = self.get(panel_id)
+        if not current or current.version != version:
+            return False
+        path = current.folder / PANEL_FILE
+        try:
+            disk = parse_panel(json.loads(path.read_text(encoding="utf-8-sig")))
+            return current.panel == disk and self._signature.get(path) == self._stamp(path)
+        except (OSError, ValueError):
+            return False
 
     def save(self, panel_id: str, panel: Panel) -> None:
         """Write the panel file and read the panels again."""
@@ -873,6 +966,7 @@ class PanelStore:
         data: bytes,
         *languages: str,
         same_name: Literal["add", "replace", "ask"] = "add",
+        target: str | None = None,
         macros: bool = False,
     ) -> str:
         """Make the set in a zip a panel, in the first of ``languages`` the set
@@ -883,9 +977,9 @@ class PanelStore:
         they would press their keys.
 
         ``same_name`` is what to do when a game of that name is here already:
-        "add" the set next to it, "replace" the game (it goes to the trash
-        folder, the set takes its place and its id), or "ask", which changes
-        nothing and raises SameName.
+        "add" the set next to it, "replace" the game confirmed by the
+        ``target`` returned with SameName, or "ask", which changes nothing
+        and raises SameName.
         """
         self._importing = True
         try:
@@ -895,20 +989,23 @@ class PanelStore:
                 if panel_set.panel.macros() and not macros:
                     raise HasMacros(panel_set.panel.macros(), panel_set.panel.window)
                 name = panel_set.in_language(*languages).name
-                # Several games may share the name; the first of them stands for all.
-                twin = next(
-                    (
-                        loaded.id
-                        for loaded in self.panels.values()
-                        if loaded.panel.name.strip().casefold() == name.strip().casefold()
-                    ),
-                    None,
-                )
-                if twin and same_name == "ask":
-                    raise SameName(twin, name)
-                replace = bool(twin) and same_name == "replace"
-                panel_id = twin if replace else self._free_id(panel_set.panel.name)
-                self.install_set(panel_set, panel_id, *languages, replace=replace)
+                # With several copies, "replace" should target the active one.
+                twins = [
+                    loaded.id
+                    for loaded in self.panels.values()
+                    if loaded.panel.name.strip().casefold() == name.strip().casefold()
+                ]
+                twin = next((pid for pid in twins if self.active(pid)), twins[0] if twins else None)
+                if twin and (same_name == "ask" or (same_name == "replace" and not target)):
+                    raise SameName(twin, name, self.panels[twin].version)
+                if same_name == "replace" and target:
+                    if not twin or self.panels[twin].version != target:
+                        raise TargetChanged
+                    panel_id = twin
+                    self.install_set(panel_set, panel_id, *languages, target=target)
+                else:
+                    panel_id = self._free_id(panel_set.panel.name)
+                    self.install_set(panel_set, panel_id, *languages)
             self.load()
         finally:
             self._importing = False
@@ -949,7 +1046,7 @@ class PanelStore:
         return True
 
     def install_set(
-        self, panel_set: PanelSet, panel_id: str, *languages: str, replace: bool = False
+        self, panel_set: PanelSet, panel_id: str, *languages: str, target: str | None = None
     ) -> None:
         """Make a set one of the user's panels, in one language (see
         ``PanelSet.in_language``). The caller chooses an id that is free, or
@@ -964,7 +1061,11 @@ class PanelStore:
             for name in sorted(panel.images()):
                 shutil.copyfile(panel_set.folder / name, draft / name)
             (draft / PANEL_FILE).write_text(panel_text(panel), encoding="utf-8")
-            trashed = self._to_trash(panel_id) if replace else None
+            trashed = None
+            if target:
+                if not self.matches_version(panel_id, target):
+                    raise TargetChanged
+                trashed = self._to_trash(panel_id)
             try:
                 replace_file(draft, self.root / panel_id)
             except OSError:
@@ -973,7 +1074,7 @@ class PanelStore:
                     with contextlib.suppress(OSError):
                         shutil.move(str(trashed), str(self.root / panel_id))
                 raise
-        except OSError:
+        except (OSError, TargetChanged):
             shutil.rmtree(draft, ignore_errors=True)
             raise
 

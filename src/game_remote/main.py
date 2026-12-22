@@ -54,7 +54,7 @@ async def watch_panels(state: AppState) -> None:
         try:
             if state.store.reload_if_changed():
                 log.info("Panels reloaded: %s", ", ".join(state.store.panels) or "none")
-                await state.hub.broadcast_panels()
+                await state.publish_panels()
         except Exception:
             log.exception("Could not reload the panels")
 

@@ -35,6 +35,12 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+def panel_headers(client, panel_id="demo"):
+    """The editor sends the version it read with the panel."""
+    version = client.get("/api/panels").json()["panel_versions"][panel_id]
+    return {"origin": str(client.base_url).rstrip("/"), "If-Match": f'"{version}"'}
+
+
 def phone_key(state, name="Test phone") -> str:
     """Registers a device without the QR code and returns its key."""
     return state.devices.add(name)[1]

@@ -33,7 +33,7 @@ def create_remote_app(state: AppState) -> FastAPI:
 
     @app.get("/panel-files/{panel_id}/{name}")
     async def panel_file(panel_id: str, name: str) -> FileResponse:
-        loaded = state.store.get(panel_id)
+        loaded = state.store.active(panel_id)
         path = loaded.image_path(name) if loaded else None
         if path is None:
             raise HTTPException(status_code=404)

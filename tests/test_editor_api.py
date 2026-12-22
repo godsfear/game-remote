@@ -10,12 +10,13 @@ import sys
 import zipfile
 
 import pytest
-from conftest import phone_key, wait_for
+from conftest import panel_headers, phone_key, wait_for
 from fastapi.testclient import TestClient
 
 from game_remote.panels import FORMAT, PanelStore
 from game_remote.server.editor import create_editor_app
 from game_remote.server.remote import create_remote_app
+from game_remote.state import build_state
 
 EDITOR = "http://127.0.0.1:8730"
 ORIGIN = {"origin": EDITOR}
@@ -81,7 +82,7 @@ def test_a_game_needs_a_sane_name(client, body):
 
 def test_save_writes_the_file_and_normalises_keys(client, state):
     before = client.get("/api/panels").json()["revision"]
-    saved = client.put("/api/panels/demo", json=X4, headers=ORIGIN)
+    saved = client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
     assert saved.status_code == 200
     assert saved.json()["revision"] > before
     on_disk = json.loads(panel_file(state, "demo").read_text(encoding="utf-8"))
@@ -105,7 +106,7 @@ def test_the_editor_is_told_what_is_wrong_with_voice_commands(client, state):
             {"id": "map", "label": "Карта", "keys": "KeyM"},
         ]
     }
-    saved = client.put("/api/panels/demo", json=said, headers=ORIGIN)
+    saved = client.put("/api/panels/demo", json=said, headers=panel_headers(client))
     assert saved.status_code == 200
     wrong = {"gear": [["same", "Колёса"]], "wheels": [["same", "Шасси"]]}
     assert saved.json()["voice"] == wrong
@@ -115,7 +116,7 @@ def test_the_editor_is_told_what_is_wrong_with_voice_commands(client, state):
     assert on_disk["buttons"][1]["reply"] == "Да;Есть" and "voice" not in on_disk["buttons"][2]
     # A command that cannot be said is refused, with what is wrong with it.
     said["buttons"][0]["voice"] = "[выпустить шасси"
-    refused = client.put("/api/panels/demo", json=said, headers=ORIGIN)
+    refused = client.put("/api/panels/demo", json=said, headers=panel_headers(client))
     assert refused.status_code == 422 and "not closed" in refused.json()["error"]
 
 
@@ -253,7 +254,9 @@ def test_the_editor_turns_the_voice_on_and_chooses_how_it_listens(client, state)
 
 
 def test_the_page_does_not_reload_after_its_own_save(client, state):
-    revision = client.put("/api/panels/demo", json=X4, headers=ORIGIN).json()["revision"]
+    revision = client.put("/api/panels/demo", json=X4, headers=panel_headers(client)).json()[
+        "revision"
+    ]
     assert not state.store.reload_if_changed()  # the watcher sees nothing new
     assert client.get("/api/status").json()["revision"] == revision
 
@@ -261,7 +264,7 @@ def test_the_page_does_not_reload_after_its_own_save(client, state):
 def test_bad_panel_is_refused_and_the_file_stays(client, state):
     before = panel_file(state, "demo").read_text(encoding="utf-8")
     bad = dict(X4, buttons=[{"id": "a", "keys": "NoSuchKey"}])
-    reply = client.put("/api/panels/demo", json=bad, headers=ORIGIN)
+    reply = client.put("/api/panels/demo", json=bad, headers=panel_headers(client))
     assert reply.status_code == 422
     assert "buttons.0.keys" in reply.json()["error"]
     assert panel_file(state, "demo").read_text(encoding="utf-8") == before
@@ -285,7 +288,7 @@ def test_a_broken_file_can_be_fixed_from_the_editor(client, state):
 
 def test_delete_moves_the_game_to_the_trash(client, state):
     client.post("/api/panels", json={"name": "X4"}, headers=ORIGIN)
-    assert client.delete("/api/panels/x4", headers=ORIGIN).json()["ok"]
+    assert client.delete("/api/panels/x4", headers=panel_headers(client, "x4")).json()["ok"]
     assert [p["id"] for p in client.get("/api/panels").json()["panels"]] == ["demo"]
     kept = list(state.settings.trash_dir.iterdir())
     assert len(kept) == 1 and kept[0].name.startswith("x4-")
@@ -318,16 +321,147 @@ def test_the_phone_has_no_editor_api(state):
     assert phone.delete("/api/panels/demo").status_code in (404, 405)
 
 
+@pytest.mark.parametrize("pair", [False, True])
+@pytest.mark.parametrize("selective", [False, True])
+def test_only_phones_that_track_unrelated_updates_keep_holds(client, state, pair, selective):
+    phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
+    with phone.websocket_connect("/ws") as ws:
+        first = (
+            {"type": "pair", "code": state.pairing.current(), "name": "Phone"}
+            if pair
+            else {"type": "hello", "key": phone_key(state)}
+        )
+        if selective:
+            first["panel_versions"] = True
+        ws.send_json(first)
+        if pair:
+            assert ws.receive_json()["type"] == "paired"
+        welcome = ws.receive_json()
+        assert welcome["type"] == "welcome"
+        button = {"panel": "demo", "button": "forward"}
+        if selective:
+            button["version"] = welcome["panels"][0]["version"]
+        ws.send_json({"type": "down", **button})
+        assert ws.receive_json()["ok"] and state.controller.held_keys == {"KeyW"}
+        assert client.post("/api/panels", json={"name": "Other"}, headers=ORIGIN).status_code == 201
+        if selective:
+            assert ws.receive_json()["type"] == "panels"
+            assert state.controller.held_keys == {"KeyW"}
+            ws.send_json({"type": "up", **button})
+            assert ws.receive_json()["ok"]
+        else:
+            assert ws.receive()["code"] == 1012
+            assert not state.hub.connections
+        assert not state.controller.held_keys
+
+
+def test_late_touch_cannot_press_or_release_the_replacement_binding(client, state):
+    phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
+    with phone.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello", "key": phone_key(state), "panel_versions": True})
+        old = ws.receive_json()["panels"][0]["version"]
+        button = {"panel": "demo", "button": "forward"}
+        new = {"name": "Other", "buttons": [{"id": "forward", "keys": "KeyN", "type": "hold"}]}
+        assert client.put("/api/panels/demo", json=new, headers=panel_headers(client)).is_success
+        current = ws.receive_json()["panels"][0]["version"]
+        assert current != old
+        for extra in ({"version": old}, {}):
+            ws.send_json({"type": "down", **button, **extra})
+            assert not ws.receive_json()["ok"]
+            assert not state.backend.trace()
+        ws.send_json({"type": "down", **button, "version": current})
+        assert ws.receive_json()["ok"] and state.controller.held_keys == {"KeyN"}
+        ws.send_json({"type": "up", **button, "version": old})
+        assert ws.receive_json()["ok"] and state.controller.held_keys == {"KeyN"}
+        ws.send_json({"type": "up", **button, "version": current})
+        assert ws.receive_json()["ok"] and not state.controller.held_keys
+
+
+def test_reactivation_invalidates_old_events_without_changing_the_file_version(client, state):
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    pid = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()["id"]
+    shown = panel_headers(client)
+    phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
+    with phone.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello", "key": phone_key(state), "panel_versions": True})
+        old = ws.receive_json()["panels"][0]["version"]
+        stale = {"panel": "demo", "button": "radio", "version": old}
+        assert client.post(
+            f"/api/panels/{pid}/activate", headers=panel_headers(client, pid)
+        ).is_success
+        assert ws.receive_json()["panels"][0]["id"] == pid
+        ws.send_json({"type": "up", "id": 1, **stale})
+        assert ws.receive_json() == {"type": "ack", "id": 1, "ok": True}
+        assert client.post("/api/panels/demo/activate", headers=shown).is_success
+        current = ws.receive_json()["panels"][0]["version"]
+        assert old != current and panel_headers(client) == shown
+        for kind in ("down", "flip", "stop"):
+            ws.send_json({"type": kind, **stale})
+            assert not ws.receive_json()["ok"]
+        assert not state.backend.trace()
+        ws.send_json({"type": "down", **stale, "version": current})
+        assert ws.receive_json()["ok"] and state.controller.held_keys
+        ws.send_json({"type": "up", **stale})
+        assert ws.receive_json()["ok"] and state.controller.held_keys
+        ws.send_json({"type": "up", **stale, "version": current})
+        assert ws.receive_json()["ok"] and not state.controller.held_keys
+
+
+@pytest.mark.parametrize("other_tab", [False, True])
+def test_closing_write_can_follow_only_its_own_unacknowledged_save(client, state, other_tab):
+    url = "/api/panels/demo"
+    original = panel_headers(client)
+    save_id = "a" * 32
+    first = client.put(url, json=X4, headers=original | {"X-Save-Id": save_id})
+    assert first.status_code == 200
+    closing = original | {"If-Match": f'{original["If-Match"]}, "save-{save_id}"'}
+    assert client.delete(url, headers=closing).status_code == 412
+    if other_tab:
+        assert client.put(url, json=X4 | {"columns": 4}, headers=panel_headers(client)).is_success
+    last = client.put(url, json=X4 | {"columns": 5}, headers=closing)
+    assert last.status_code == (412 if other_tab else 200)
+    assert state.store.get("demo").panel.columns == (4 if other_tab else 5)
+    assert client.put(url, json=X4, headers=closing).status_code == 412
+
+
+def test_stale_editor_can_neither_activate_nor_overwrite_another_edit(client, state):
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    pid = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()["id"]
+    url = f"/api/panels/{pid}"
+    stale = panel_headers(client, pid)
+    other = panel_headers(client)
+    result = client.put(url, json=X4 | {"columns": 5}, headers=stale)
+    assert result.is_success
+    current = panel_headers(client, pid)
+    assert current["If-Match"] == f'"{result.json()["version"]}"'
+    for headers, code in ((stale, 412), (ORIGIN, 428)):
+        assert client.post(url + "/activate", headers=headers).status_code == code
+        assert client.put(url, json=X4, headers=headers).status_code == code
+        assert client.delete(url, headers=headers).status_code == code
+        assert state.store.active("demo") and state.store.get(pid).panel.columns == 5
+    assert client.put("/api/panels/demo", json=X4 | {"columns": 3}, headers=other).is_success
+    assert client.post(url + "/activate", headers=current).is_success
+    assert state.store.active(pid)
+    # An external edit just before the watcher runs is also protected.
+    path = panel_file(state, pid)
+    path.write_text(json.dumps(X4), encoding="utf-8")
+    assert client.put(url, json=X4 | {"columns": 4}, headers=current).status_code == 412
+    assert client.delete(url, headers=current).status_code == 412
+    assert json.loads(path.read_text(encoding="utf-8")) == X4
+
+
 def test_an_edit_reaches_the_phone_and_releases_its_keys(client, state):
     phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
     with phone.websocket_connect("/ws") as ws:
-        ws.send_json({"type": "hello", "key": phone_key(state)})
-        ws.receive_json()
-        ws.send_json({"type": "down", "id": 1, "panel": "demo", "button": "forward"})
+        ws.send_json({"type": "hello", "key": phone_key(state), "panel_versions": True})
+        version = ws.receive_json()["panels"][0]["version"]
+        ws.send_json(
+            {"type": "down", "id": 1, "panel": "demo", "button": "forward", "version": version}
+        )
         assert ws.receive_json()["ok"]
         assert state.controller.held_keys == {"KeyW"}
 
-        client.put("/api/panels/demo", json=X4, headers=ORIGIN)
+        client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
         pushed = ws.receive_json()
         assert pushed["type"] == "panels"
         assert pushed["panels"][0]["name"] == "X4: Foundations"
@@ -336,7 +470,7 @@ def test_an_edit_reaches_the_phone_and_releases_its_keys(client, state):
 
         client.post("/api/panels", json={"name": "Second"}, headers=ORIGIN)
         assert len(ws.receive_json()["panels"]) == 2
-        client.delete("/api/panels/second", headers=ORIGIN)
+        client.delete("/api/panels/second", headers=panel_headers(client, "second"))
         assert len(ws.receive_json()["panels"]) == 1
 
 
@@ -345,7 +479,9 @@ def test_editor_serves_panel_images_for_the_preview(client, state):
     data = json.loads((folder / "panel.json").read_text(encoding="utf-8"))
     data["buttons"][0]["image"] = "map.png"
     (folder / "map.png").write_bytes(b"\x89PNG")
-    assert client.put("/api/panels/demo", json=data, headers=ORIGIN).status_code == 200
+    assert (
+        client.put("/api/panels/demo", json=data, headers=panel_headers(client)).status_code == 200
+    )
     assert client.get("/panel-files/demo/map.png").content == b"\x89PNG"
     assert client.get("/panel-files/demo/panel.json").status_code == 404
 
@@ -374,7 +510,7 @@ def test_a_game_is_exported_and_imported_as_a_set(client, state):
     name = client.post("/api/panels/demo/images", content=PNG, headers=ORIGIN).json()["name"]
     demo = client.get("/api/panels").json()["panels"][0]
     demo = {key: value for key, value in demo.items() if key not in ("id", "language")}
-    client.put("/api/panels/demo", json=demo | {"cover": name}, headers=ORIGIN)
+    client.put("/api/panels/demo", json=demo | {"cover": name}, headers=panel_headers(client))
 
     exported = client.get("/api/panels/demo/export?language=en")
     assert exported.headers["content-disposition"] == 'attachment; filename="demo.zip"'
@@ -391,6 +527,201 @@ def test_a_game_is_exported_and_imported_as_a_set(client, state):
     assert "language" not in json.loads(panel_file(state, "demo-2").read_text(encoding="utf-8"))
     assert client.get(f"/panel-files/demo-2/{name}").content == PNG
     assert client.get("/api/panels/nope/export").status_code == 404
+
+
+def test_only_the_chosen_set_is_on_the_phones(client, state):
+    old = X4 | {"window": "X4.exe"}
+    client.put("/api/panels/demo", json=old, headers=panel_headers(client))
+    # Another name, same executable. The new folder sorts before "demo".
+    new = X4 | {"name": "Alternative", "window": "x4.EXE", "cover": "ship.png"}
+    package = zipped({"panel.json": new, "ship.png": PNG})
+    added = client.post("/api/sets", content=package, headers=ZIP).json()
+    assert added["alternatives"] == {"alternative": "demo", "demo": "demo"}
+    assert [p["id"] for p in state.hub.panels()] == ["demo"]
+    url = "/api/panels/alternative/activate"
+    assert client.post(url).status_code == 403
+    assert client.post("/api/panels/missing/activate", headers=ORIGIN).status_code == 404
+    phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
+    image = "/panel-files/alternative/ship.png"
+    assert client.get(image).content == PNG
+    assert phone.get(image).status_code == 404
+    assert phone.post(url).status_code in (404, 405)
+    key = phone_key(state)
+    with phone.websocket_connect("/ws") as first, phone.websocket_connect("/ws") as second:
+        for ws in (first, second):
+            ws.send_json({"type": "hello", "key": key, "panel_versions": True})
+            welcome = ws.receive_json()
+            assert [p["id"] for p in welcome["panels"]] == ["demo"]
+        version = welcome["panels"][0]["version"]
+        first.send_json({"type": "down", "panel": "demo", "button": "radio", "version": version})
+        assert first.receive_json()["ok"] and state.controller.held_keys
+        switched = client.post(url, headers=panel_headers(client, "alternative")).json()
+        assert switched["revision"] > added["revision"]
+        assert switched["alternatives"] == {"alternative": "alternative", "demo": "alternative"}
+        assert not state.controller.held_keys
+        for ws in (first, second):
+            update = ws.receive_json()
+            assert update["replaced"] == {"demo": "alternative"}
+            assert [p["id"] for p in update["panels"]] == ["alternative"]
+            ws.send_json({"type": "down", "panel": "demo", "button": "radio", "version": version})
+            assert not ws.receive_json()["ok"]
+        assert not state.controller.held_keys
+        assert phone.get(image).content == PNG
+        assert (
+            client.post(url, headers=panel_headers(client, "alternative")).json()["revision"]
+            == switched["revision"]
+        )
+
+    with phone.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello", "key": key, "panel": "demo"})
+        assert ws.receive_json()["replaced"] == {"demo": "alternative"}
+    client.put("/api/settings", json={"language": "ru"}, headers=ORIGIN)
+    restarted = build_state(state.settings, fake_input=True)
+    try:
+        assert [p["id"] for p in restarted.hub.panels()] == ["alternative"]
+    finally:
+        restarted.devices.close()
+    assert (
+        client.delete(
+            "/api/panels/alternative", headers=panel_headers(client, "alternative")
+        ).status_code
+        == 200
+    )
+    assert [p["id"] for p in state.hub.panels()] == ["demo"]
+
+
+@pytest.mark.parametrize("change", ["switch", "edit", "delete", "external", "unconfirmed"])
+def test_replace_requires_the_exact_panel_shown_in_the_dialog(client, state, change):
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    data = zipped({"panel.json": X4 | {"columns": 5}})
+    if change == "switch":
+        copy = client.post("/api/sets?same_name=add", content=data, headers=ZIP).json()["id"]
+    asked = client.post("/api/sets", content=data, headers=ZIP).json()
+    assert asked["id"] == "demo"
+    if change == "switch":
+        client.post(f"/api/panels/{copy}/activate", headers=panel_headers(client, copy))
+    elif change == "edit":
+        client.put("/api/panels/demo", json=X4 | {"columns": 3}, headers=panel_headers(client))
+    elif change == "external":
+        path = panel_file(state, "demo")
+        original = path.stat()
+        path.write_bytes(path.read_bytes().replace(b"KeyM", b"KeyN"))
+        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    elif change == "delete":
+        client.delete("/api/panels/demo", headers=panel_headers(client))
+    before = {p: p.read_bytes() for p in state.store.root.glob("*/panel.json")}
+    revision = state.store.revision
+    params = {"same_name": "replace"}
+    if change != "unconfirmed":
+        params["target"] = asked["target"]
+    result = client.post("/api/sets", params=params, content=data, headers=ZIP)
+    assert result.status_code == 409
+    assert result.json()["error"] == ("same_name" if change == "unconfirmed" else "target_changed")
+    assert state.store.revision == revision
+    assert before == {p: p.read_bytes() for p in state.store.root.glob("*/panel.json")}
+    if change != "delete":
+        assert not list(state.store.trash.glob("*"))
+
+
+@pytest.mark.parametrize("failure", ["invalid", "missing", "locked"])
+def test_unreadable_choice_stays_selected_until_recovery_or_manual_switch(
+    client, state, monkeypatch, failure
+):
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    data = zipped({"panel.json": X4})
+    pid = client.post("/api/sets?same_name=add", content=data, headers=ZIP).json()["id"]
+    client.post(f"/api/panels/{pid}/activate", headers=panel_headers(client, pid))
+    chosen = state.user.active_sets.copy()
+    path = panel_file(state, pid)
+    original = path.read_bytes()
+    if failure == "invalid":
+        path.write_bytes(b"{")
+    elif failure == "missing":
+        path.unlink()
+    else:
+        read = type(path).read_text
+
+        def locked(file, *args, **kwargs):
+            if file == path:
+                raise PermissionError("busy")
+            return read(file, *args, **kwargs)
+
+        monkeypatch.setattr(type(path), "read_text", locked)
+        state.store.load()
+    if failure != "locked":
+        assert state.store.reload_if_changed()
+    state.remember_active_sets()
+    assert state.user.active_sets == chosen
+    assert not state.hub.panels()
+    assert state.store.alternatives() == {"demo": pid}
+    assert not state.store.reload_if_changed()  # no repeated broadcasts during a failure
+    if failure == "invalid":
+        restarted = build_state(state.settings, fake_input=True)
+        try:
+            assert restarted.user.active_sets == chosen and not restarted.hub.panels()
+        finally:
+            restarted.devices.close()
+    if failure == "missing":
+        assert (
+            client.post("/api/panels/demo/activate", headers=panel_headers(client)).status_code
+            == 200
+        )
+    if failure == "locked":
+        monkeypatch.undo()
+    else:
+        path.write_bytes(original)
+    assert state.store.reload_if_changed()
+    assert state.store.active("demo" if failure == "missing" else pid)
+    assert not state.store.reload_if_changed()
+
+
+def confirmed_replace(client, data, expected_id):
+    asked = client.post("/api/sets", content=data, headers=ZIP)
+    assert asked.status_code == 409 and asked.json()["id"] == expected_id
+    params = {"same_name": "replace", "target": asked.json()["target"]}
+    return client.post("/api/sets", params=params, content=data, headers=ZIP)
+
+
+def test_unbound_copies_share_a_choice_until_renamed_or_bound(client, state):
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    copy = X4 | {"name": "  x4: foundations "}
+    added = client.post(
+        "/api/sets?same_name=add", content=zipped({"panel.json": copy}), headers=ZIP
+    )
+    pid = added.json()["id"]
+    assert added.json()["alternatives"] == {pid: "demo", "demo": "demo"}
+    url = f"/api/panels/{pid}"
+    client.post(url + "/activate", headers=panel_headers(client, pid))
+    assert state.store.active(pid) and not state.store.active("demo")
+    # Importing again names and replaces the copy currently in use.
+    same = zipped({"panel.json": X4})
+    replaced = confirmed_replace(client, same, pid)
+    assert replaced.json()["id"] == pid and state.store.active(pid)
+    for fields in ({"name": "Separate"}, {"window": "x4.exe"}):
+        assert (
+            client.put(url, json=X4 | fields, headers=panel_headers(client, pid)).json()[
+                "alternatives"
+            ]
+            == {}
+        )
+        assert len(state.hub.panels()) == 2
+        client.put(url, json=X4, headers=panel_headers(client, pid))
+        assert state.store.active("demo") and not state.store.active(pid)
+
+
+def test_failed_switch_keeps_previous_set(client, state, monkeypatch):
+    def fail(*args):
+        raise OSError("disk full")
+
+    client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
+    data = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()
+    monkeypatch.setattr("game_remote.state.save_user_settings", fail)
+    response = client.post(
+        f"/api/panels/{data['id']}/activate", headers=panel_headers(client, data["id"])
+    )
+    assert response.status_code == 500
+    assert state.store.active("demo") and state.store.revision == data["revision"]
+    assert state.user.active_sets == state.store.active_sets
 
 
 def test_an_imported_set_takes_the_language_of_the_page(client, state):
@@ -501,7 +832,9 @@ def test_a_set_with_macros_asks_before_it_becomes_a_game(client, state):
     # The editor saves a macro the way it saves any button, and the file says its format.
     panel = taken.json()["panels"][-1]
     body = {key: value for key, value in panel.items() if key not in ("id", "format", "language")}
-    saved = client.put(f"/api/panels/{panel['id']}", json=body, headers=ORIGIN)
+    saved = client.put(
+        f"/api/panels/{panel['id']}", json=body, headers=panel_headers(client, panel["id"])
+    )
     assert saved.status_code == 200
     written = json.loads(panel_file(state, panel["id"]).read_text(encoding="utf-8"))
     assert written["format"] == FORMAT
@@ -608,7 +941,7 @@ def test_an_import_asks_before_it_touches_a_game_of_the_same_name(client, state)
     asked = client.post("/api/sets", content=zipped(files), headers=ZIP)
     assert (asked.status_code, asked.json()) == (
         409,
-        {"error": "same_name", "id": "elite", "name": "Elite"},
+        {"error": "same_name", "id": "elite", "name": "Elite", "target": asked.json()["target"]},
     )
     assert sorted(p.name for p in panels.iterdir()) == ["demo", "elite"]
     # It is the name the game would get that counts, whatever the letters' case.
@@ -623,7 +956,8 @@ def test_an_import_asks_before_it_touches_a_game_of_the_same_name(client, state)
 
     # "Replace": the set takes the place and the id of the game, which goes to the trash.
     changed = {**files, "panel.json": ELITE | {"columns": 5}}
-    replaced = client.post("/api/sets?same_name=replace", content=zipped(changed), headers=ZIP)
+    params = {"same_name": "replace", "target": asked.json()["target"]}
+    replaced = client.post("/api/sets", params=params, content=zipped(changed), headers=ZIP)
     assert (replaced.status_code, replaced.json()["id"]) == (201, "elite")
     assert json.loads(panel_file(state, "elite").read_text(encoding="utf-8"))["columns"] == 5
     assert sorted(p.name for p in panels.iterdir()) == ["demo", "elite", "elite-2", "elite-3"]
@@ -635,7 +969,9 @@ def test_an_import_asks_before_it_touches_a_game_of_the_same_name(client, state)
     for answer in ("ask", "replace"):
         reply = client.post(f"/api/sets?same_name={answer}", content=zipped(fresh), headers=ZIP)
         assert reply.status_code == 201
-        client.delete(f"/api/panels/{reply.json()['id']}", headers=ORIGIN)
+        client.delete(
+            f"/api/panels/{reply.json()['id']}", headers=panel_headers(client, reply.json()["id"])
+        )
     wrong = client.post("/api/sets?same_name=maybe", content=zipped(files), headers=ZIP)
     assert wrong.status_code == 422
 
@@ -656,7 +992,11 @@ def test_a_replaced_picture_of_the_same_name_gets_a_new_address(client, state):
     before = addresses()
     assert before[0].startswith("/panel-files/elite/gear.png?v=")
     # Nothing changed: the address stays, and the picture is not fetched again.
-    client.put("/api/panels/elite", json=ELITE | {"columns": 4, "language": None}, headers=ORIGIN)
+    client.put(
+        "/api/panels/elite",
+        json=ELITE | {"columns": 4, "language": None},
+        headers=panel_headers(client, "elite"),
+    )
     assert addresses() == before
 
     folder = state.settings.panels_dir / "elite"
@@ -664,7 +1004,7 @@ def test_a_replaced_picture_of_the_same_name_gets_a_new_address(client, state):
     os.utime(folder / "gear.png", (old - 60, old - 60))  # the old file is a minute older
     before = addresses()
     newer = {**files, "gear.png": PNG + b"\x01"}
-    client.post("/api/sets?same_name=replace", content=zipped(newer), headers=ZIP)
+    assert confirmed_replace(client, zipped(newer), "elite").status_code == 201
     after = addresses()
     assert after[0] != before[0] and after[1] != before[1]
     assert phone.get(after[0]).content == PNG + b"\x01"
@@ -680,7 +1020,7 @@ def test_a_replacement_that_fails_leaves_the_game_where_it_was(client, state, mo
 
     monkeypatch.setattr("game_remote.files.os.replace", refused)
     changed = {**files, "panel.json": ELITE | {"columns": 5}}
-    reply = client.post("/api/sets?same_name=replace", content=zipped(changed), headers=ZIP)
+    reply = confirmed_replace(client, zipped(changed), "elite")
     assert reply.status_code == 500
     monkeypatch.undo()
     assert panel_file(state, "elite").read_text(encoding="utf-8") == before

@@ -23,6 +23,7 @@ Game Remote превращает телефон или планшет в пул�
 - **Голос:** кнопку можно нажать, сказав её команду в микрофон ПК, и программа ответит своей фразой: «Шасси» — «Шасси выпущены». Переключателю можно сказать, каким ему быть: «выпустить шасси», «убрать шасси». Программа слушает, только пока зажата клавиша или кнопка на телефоне. Речь распознаётся на вашем ПК, без облака. Пока только по-русски.
 - **Экраны:** кнопки одной игры раскладываются по нескольким экранам, на телефоне их переключают вкладки.
 - **Наборы:** игру можно сохранить в один файл и поделиться ею, чужой набор — импортировать. У набора могут быть подписи на нескольких языках. Готовые наборы сообщества ставятся прямо из редактора, кнопкой «Каталог наборов»; те же наборы лежат [файлами](https://github.com/godsfear/game-remote/releases/tag/panel-sets). Как добавить свой, написано в папке [sets](sets/README.md).
+- **Один активный набор на игру.** Установите альтернативу рядом и нажмите «Сделать активным», чтобы сравнить варианты. Все пульты и голосовые команды переключатся вместе.
 - **Привязка к окну игры:** нажатие не попадёт в чат или браузер, а телефон сам открывает панель игры, в окно которой вы переключились.
 - **Только ваши устройства:** одноразовый код в QR, свой ключ у каждого телефона, отключение любого из них на ПК.
 - Интерфейс на русском и английском.
@@ -66,6 +67,7 @@ Game Remote turns a phone or tablet into a button panel for Windows games. You b
 - **Voice:** a button can be pressed by saying its command into the microphone of the PC, and the program answers with a phrase of its own. A toggle can be told what to be: "lower the gear", "raise the gear". The program listens only while a key, or a button on the phone, is held. The speech is recognised on your PC, with no cloud. For now it hears Russian commands only.
 - **Screens:** the buttons of one game can be grouped into several screens; tabs on the phone switch between them.
 - **Sets:** a game can be saved into one file and shared, and someone else's set imported. A set can carry its labels in several languages. Ready-made sets from the community are installed right from the editor, with the button "Catalogue of sets"; the same sets are there as [files](https://github.com/godsfear/game-remote/releases/tag/panel-sets). The folder [sets](sets/README.md) says how to add yours.
+- **One active set per game.** Install another set alongside the first and click “Make active” to compare them. All remotes and voice commands switch together.
 - **Bound to the game's window:** a press never lands in a chat or a browser, and the phone opens the panel of the game you switched to by itself.
 - **Your devices only:** a one-time code in the QR link, a key per phone, and any of them can be disconnected on the PC.
 - English and Russian interface.

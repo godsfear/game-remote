@@ -2,13 +2,13 @@
 
 Protocol (JSON over WebSocket):
 
-    phone -> PC   {"type": "pair", "code": "...", "name": "Pixel 7"}   first visit
+    phone -> PC   {"type": "pair", "code": "...", "name": "Pixel 7", "panel_versions": true}
     PC -> phone   {"type": "paired", "key": "..."}           the phone keeps the key
-    phone -> PC   {"type": "hello", "key": "..."}            every later visit
+    phone -> PC   {"type": "hello", "key": "...", "panel_versions": true}
     PC -> phone   {"type": "welcome", "panels": [...], "language": "ru" | null,
                    "active": ["x4"] | null}
-    phone -> PC   {"type": "down", "id": 7, "panel": "x4", "button": "map"}
-    phone -> PC   {"type": "up",   "id": 8, "panel": "x4", "button": "map"}
+    phone -> PC   {"type": "down", "id": 7, "panel": "x4", "version": "...", "button": "map"}
+    phone -> PC   {"type": "up",   "id": 8, "panel": "x4", "version": "...", "button": "map"}
     PC -> phone   {"type": "ack",  "id": 7, "ok": true}
                   {"type": "ack",  "id": 7, "ok": false, "reason": "elevated"}
     phone -> PC   {"type": "ping", "t": 123.4}
@@ -20,12 +20,17 @@ Protocol (JSON over WebSocket):
     PC -> phone   {"type": "voice", "on": true}              the PC hears commands, or not
     PC -> phone   {"type": "unheard", "reason": "not_focused"}   what it said pressed nothing
                   (also "unheard", "voice_no_window", or why a press was refused)
-    phone -> PC   {"type": "flip", "id": 9, "panel": "x4", "button": "lights"}
+    phone -> PC   {"type": "flip", "id": 9, "panel": "x4", "version": "...", "button": "lights"}
     PC -> phone   {"type": "lit", "panel": "x4", "button": "lights", "on": true}
     PC -> phone   {"type": "active", "panels": ["x4"]}       another window is active
     PC -> phone   {"type": "stopped", "panel": "x4", "button": "dock", "reason": "not_focused"}
-    phone -> PC   {"type": "stop", "id": 9, "panel": "x4", "button": "dock"}   end this macro
+    phone -> PC   {"type": "stop", "id": 9, "panel": "x4", "version": "...", "button": "dock"}
     phone -> PC   {"type": "stop"}                           end the macros I started
+
+The phone echoes the displayed panel's "version" on every button event.
+It identifies both the file and the uninterrupted activation of that set.
+Older phones reconnect on updates. "unavailable" lists selected sets whose
+files cannot be read, so the phone can wait for recovery without switching games.
 
 "language" is the interface language chosen on the PC; null means that the
 phone uses the language of its own browser.
@@ -44,7 +49,9 @@ the same: "down" presses the keys and changes it, "flip" changes it without a
 key, for the case the light and the game went apart. Both are told to every
 phone with "lit"; "welcome" and "panels" carry the state in "on" of the button.
 
-"active" names the panels bound to the program whose window is active on the
+"panels" contains only the chosen set of each game. "changed" names old panels
+whose presses the PC released, "replaced" maps an old set to its successor.
+"active" names the chosen set bound to the program whose window is active on the
 PC, so that a phone opens the game the player switched to. "welcome" carries
 the list for a phone that connects, or null when the PC cannot tell at that
 moment. After that a phone is sent "active" whenever the list is not the one
@@ -83,7 +90,7 @@ from game_remote.input import Combo, InputController, InputError
 from game_remote.input.controller import DEFAULT_TAP_MS
 from game_remote.input.windows import ForegroundInfo, input_blocked_by_elevation
 from game_remote.panels import Button, LoadedPanel, PanelStore
-from game_remote.voice import replies, spoken, wanted
+from game_remote.voice import VoiceTarget, replies, spoken, wanted
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +116,8 @@ class Connection:
     # The panels of the active window, as this phone was told last. None: it
     # was told nothing yet, because the window was not known when it connected.
     active: list[str] | None = None
+    # Older pages cannot identify which version of a button they touched.
+    legacy_versions: dict[str, str] | None = None
 
 
 @dataclass
@@ -140,6 +149,10 @@ class RemoteHub:
     ) -> None:
         self.controller = controller
         self.store = store
+        self._published = self._visible_panels()
+        self._activations = {pid: 0 for pid in self._published}
+        self._next_activation = itertools.count(1)
+        self._unavailable = self._unavailable_sets()
         self.devices = devices
         self.pairing = pairing
         # Returns None where the foreground window cannot be inspected (not Windows).
@@ -197,13 +210,27 @@ class RemoteHub:
             welcome = {
                 "type": "welcome",
                 "panels": self.panels(),
+                "unavailable": list(self._unavailable_sets()),
                 "language": self.language,
                 "active": conn.active,
                 "voice": self.hears,
             }
+            if first.get("panel_versions") is not True:
+                conn.legacy_versions = {p["id"]: p["version"] for p in welcome["panels"]}
+            # A set may have been switched while this phone was asleep.
+            previous = first.get("panel")
+            old = self.store.get(previous) if isinstance(previous, str) else None
+            if (
+                old
+                and not self.store.active(old.id)
+                and self.store.active(self.store.active_sets[old.game])
+            ):
+                welcome["replaced"] = {old.id: self.store.active_sets[old.game]}
             await self._send(ws, welcome)
             while conn.id in self.connections:
                 message = await self._receive(ws, self.heartbeat_timeout)
+                if conn.id not in self.connections:
+                    break  # closed during receive: discard even a queued down
                 await self._dispatch(conn, message)
         except TimeoutError:
             log.info("%s stopped responding", conn.id if conn else address)
@@ -282,9 +309,16 @@ class RemoteHub:
 
     # -- toggles ----------------------------------------------------------------
 
+    def _input_version(self, panel: LoadedPanel) -> str:
+        """Returning to a set must not replay a touch or phrase from its last use."""
+        return f"{panel.version}.{self._activations.get(panel.id, 0)}"
+
     def panels(self) -> list[dict]:
         """The panels as the phones get them: a toggle is on or off as it is now."""
-        panels = self.store.public()
+        panels = [
+            dict(p.public(), version=self._input_version(p))
+            for p in self._visible_panels().values()
+        ]
         for panel in panels:
             for button in panel["buttons"]:
                 if button["type"] == "toggle":
@@ -311,13 +345,65 @@ class RemoteHub:
                 return
             lit = now
 
+    def _visible_panels(self) -> dict[str, LoadedPanel]:
+        return {p.id: p for p in self.store.panels.values() if self.store.active(p.id)}
+
+    def _unavailable_sets(self) -> dict[str, str]:
+        return {
+            pid: game for game, pid in self.store.active_sets.items() if pid in self.store.errors
+        }
+
     async def broadcast_panels(self) -> None:
-        message = {"type": "panels", "panels": self.panels()}
-        for conn in list(self.connections.values()):
-            # A removed or changed button must not stay held.
-            self._release_connection(conn)
-            with contextlib.suppress(RuntimeError, WebSocketDisconnect):
-                await self._send(conn.ws, message)
+        before, self._published = self._published, self._visible_panels()
+        self._activations = {
+            pid: self._activations[pid] if pid in before else next(self._next_activation)
+            for pid in self._published
+        }
+        missing, self._unavailable = self._unavailable, self._unavailable_sets()
+        changed = {pid for pid, old in before.items() if old is not self._published.get(pid)}
+        previous = {pid: old.game for pid, old in before.items()} | missing
+        replaced = {
+            pid: self.store.active_sets[game]
+            for pid, game in previous.items()
+            if pid not in self._published and self.store.active_sets.get(game) in self._published
+        }
+        # Cancel before the first await, including macros started by voice.
+        # Devices using another game must not lose their holds or macros.
+        for key, macro in self.macros.items():
+            if key[0] in changed or not self.store.active(key[0]):
+                self._stop_macro(macro, None)
+        reconnect = []
+        for conn in [*self.connections.values(), self.voice]:
+            # An old page drops all touches on "panels". A down still in transit
+            # could then stick forever. Retire the socket before the first await.
+            if conn.legacy_versions is not None:
+                del self.connections[conn.id]
+                self._release_connection(conn)
+                reconnect.append(conn.ws)
+                continue
+            for key, combo in list(conn.held.items()):
+                if key[0] in changed or not self.store.active(key[0]):
+                    del conn.held[key]
+                    try:
+                        self.controller.unhold(conn.id, combo)
+                    except InputError:
+                        log.exception("Could not release %s", combo)
+            # A set switch is not a foreground change. Do not force a phone
+            # that manually opened another game to follow this one.
+            if conn.active:
+                conn.active = [replaced.get(pid, pid) for pid in conn.active]
+        await self._broadcast(
+            {
+                "type": "panels",
+                "panels": self.panels(),
+                "changed": sorted(changed),
+                "unavailable": list(self._unavailable),
+                "replaced": replaced,
+            }
+        )
+        for ws in reconnect:
+            with contextlib.suppress(WebSocketDisconnect):
+                await self._close(ws, 1012)
 
     # -- a held key must not follow the player into another window -------------
 
@@ -344,7 +430,9 @@ class RemoteHub:
     ) -> list[str] | None:
         """The panels bound to the program whose window is active now. None
         while that program is not known: between two windows, off Windows."""
-        bound = [loaded for loaded in self.store.panels.values() if loaded.panel.window]
+        bound = [
+            p for p in self.store.panels.values() if p.panel.window and self.store.active(p.id)
+        ]
         if not bound:
             return []  # no panel has a window: the active one is not even asked about
         info = (look or self.foreground)()
@@ -408,6 +496,8 @@ class RemoteHub:
             await self._broadcast({**lit, "on": True})
             for step in button.steps:
                 # Looked at before every step: no key goes to another window.
+                if not self.store.active(key[0]):
+                    break
                 reason = self._focus_problem(self.foreground(), macro.window)
                 if reason:
                     break
@@ -494,12 +584,16 @@ class RemoteHub:
                 with contextlib.suppress(RuntimeError, WebSocketDisconnect):
                     await self._send(conn.ws, {"type": "unheard", "reason": reason})
 
-    def voice_commands(self) -> list[tuple[tuple[str, str], str]]:
+    def voice_commands(self) -> list[tuple[VoiceTarget, str]]:
         """What can be said now: every button of the panels of the active
         window, with every phrase that presses it. A game without a window
         has no voice: a phrase heard wrong must not press a key elsewhere."""
         return [
-            one for panel_id in self.active_panels() or [] for one in self.panel_commands(panel_id)
+            (VoiceTarget((panel_id, button.id), self._input_version(loaded)), phrase)
+            for panel_id in self.active_panels() or []
+            if (loaded := self.store.active(panel_id))
+            for button in loaded.panel.buttons
+            for phrase in spoken(button)
         ]
 
     def panel_commands(self, panel_id: str) -> list[tuple[tuple[str, str], str]]:
@@ -512,23 +606,29 @@ class RemoteHub:
             for phrase in spoken(button)
         ]
 
-    async def press_by_voice(self, panel_id: str, button_id: str, phrase: str = "") -> str | None:
+    async def press_by_voice(
+        self, panel_id: str, button_id: str, phrase: str = "", *, version: str | None = None
+    ) -> str | None:
         """Presses a button that was said aloud, like a short touch of a phone:
         a button that is held goes down and up again, and a macro that runs
         is stopped. Returns why the button was not pressed, or None; "stopped"
         when its macro was ended instead. ``phrase`` is what was said: a toggle
         told to be what it is by the count of the program is "already" so,
         and is not pressed."""
+        loaded = self.store.active(panel_id)
+        if not loaded or (version is not None and self._input_version(loaded) != version):
+            return "unknown_button"
+        if not loaded.panel.window:
+            return "voice_no_window"
         key = (panel_id, button_id)
         if key in self.macros:
             self._stop_macro(self.macros[key], None)
             return "stopped"
-        loaded = self.store.get(panel_id)
-        button = loaded.panel.button(button_id) if loaded else None
+        button = loaded.panel.button(button_id)
         if button and wanted(button, phrase) == self._is_lit(key, button.on):
             self._remember(self.voice, loaded, button, "already")
             return "already"
-        reason = await self._press(self.voice, "down", panel_id, button_id)
+        reason = await self._press(self.voice, "down", panel_id, button_id, expected=loaded)
         if key in self.voice.held:
             await asyncio.sleep(DEFAULT_TAP_MS / 1000)
             await self._press(self.voice, "up", panel_id, button_id)
@@ -551,10 +651,27 @@ class RemoteHub:
 
     async def _dispatch(self, conn: Connection, message: dict) -> None:
         kind = message.get("type")
+        loaded = None
+        if kind in ("down", "up", "flip", "stop") and message.get("panel") is not None:
+            pid = message["panel"]
+            loaded = self.store.active(pid) if isinstance(pid, str) else None
+            version = message.get("version")
+            if conn.legacy_versions is not None and loaded:
+                version = conn.legacy_versions.get(pid)
+            if not loaded or version != self._input_version(loaded):
+                # The PC already released the old hold. Never let its late up
+                # release a newer hold that happens to have the same button id.
+                ack = {"type": "ack", "id": message.get("id"), "ok": kind == "up"}
+                if kind != "up":
+                    ack["reason"] = "unknown_button"
+                await self._send(conn.ws, ack)
+                return
         if kind == "ping":
             await self._send(conn.ws, {"type": "pong", "t": message.get("t")})
         elif kind in ("down", "up", "flip"):
-            reason = await self._press(conn, kind, message.get("panel"), message.get("button"))
+            reason = await self._press(
+                conn, kind, message.get("panel"), message.get("button"), expected=loaded
+            )
             ack = {"type": "ack", "id": message.get("id"), "ok": reason is None}
             if reason:
                 ack["reason"] = reason
@@ -579,7 +696,13 @@ class RemoteHub:
             raise ValueError(f"unknown message type {kind!r}")
 
     async def _press(
-        self, conn: Connection, kind: str, panel_id: object, button_id: object
+        self,
+        conn: Connection,
+        kind: str,
+        panel_id: object,
+        button_id: object,
+        *,
+        expected: LoadedPanel | None = None,
     ) -> str | None:
         """Carry out one button event. Returns None on success or the reason it was rejected."""
         if not isinstance(panel_id, str) or not isinstance(button_id, str):
@@ -596,7 +719,9 @@ class RemoteHub:
                     return "input_error"
             return None
 
-        loaded = self.store.get(panel_id)
+        loaded = self.store.active(panel_id)
+        if expected is not None and loaded is not expected:
+            return "unknown_button"  # The import worker replaced it during the voice checks.
         button = loaded.panel.button(button_id) if loaded else None
         if loaded is None or button is None:
             return "unknown_button"

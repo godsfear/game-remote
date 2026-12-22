@@ -422,6 +422,183 @@ const X4 = {
   ],
 };
 
+// Isolate delayed input, recovery and competing writes from the walkthrough.
+async function checkSetChanges(browser, ports, phoneOptions) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'game-remote-changes-'));
+  const file = (id) => path.join(folder, 'panels', id, 'panel.json');
+  const write = (id, data) => {
+    fs.mkdirSync(path.dirname(file(id)), { recursive: true });
+    fs.writeFileSync(file(id), JSON.stringify(data));
+  };
+  const game = { name: 'Smoke', columns: 2, buttons: [{ id: 'run', label: 'Run', type: 'hold', keys: 'KeyP' }] };
+  const changed = { ...game, columns: 5, buttons: [{ ...game.buttons[0], keys: 'KeyM' }] };
+  fs.writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ samples: ['star-citizen'] }));
+  write('a', game);
+  write('b', game);
+  write('z', { name: 'Other', buttons: [] });
+  await startServer(ports, folder);
+  const phone = await browser.newContext(phoneOptions);
+  const pc = await browser.newContext();
+  const desk = await pc.newPage();
+  try {
+    const page = await phone.newPage();
+    const snapshot = async () => (await fetch(`${editor}/api/panels`)).json();
+    const save = async (id, panel) => {
+      const version = (await snapshot()).panel_versions[id];
+      const response = await fetch(`${editor}/api/panels/${id}`, {
+        method: 'PUT', headers: { Origin: editor, 'Content-Type': 'application/json', 'If-Match': `"${version}"` },
+        body: JSON.stringify(panel),
+      });
+      if (!response.ok) throw new Error(`save ${id} failed (${response.status})`);
+    };
+    let resume;
+    const delay = new Promise((resolve) => { resume = resolve; });
+    let queued = false;
+    await page.routeWebSocket('**/ws', (ws) => {
+      const pc = ws.connectToServer();
+      let chain = Promise.resolve();
+      ws.onMessage((data) => {
+        chain = chain.then(async () => {
+          if (JSON.parse(data).type === 'down') { queued = true; await delay; }
+          pc.send(data);
+        });
+      });
+    });
+    await page.goto(await pairLink());
+    const run = page.locator('.btn[data-button="run"]');
+    await run.waitFor();
+    const touch = await phone.newCDPSession(page);
+    const box = await run.boundingBox();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 10, y: box.y + 10, id: 1 }] });
+    ok('the old touch was sent before the edit', await until(() => queued));
+    await save('a', { ...changed, buttons: [{ ...changed.buttons[0], label: 'New' }] });
+    await run.getByText('New', { exact: true }).waitFor();
+    resume();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(300);
+    ok('a delayed touch never reaches the replacement binding', !(await status()).recent.length && await held() === '[]');
+    await save('a', game);
+    const selected = () => page.evaluate(() => localStorage.getItem('gameRemote.panel'));
+    const pause = async () => {
+      fs.writeFileSync(file('a'), '{');
+      await page.waitForSelector('#message:not([hidden])');
+      ok('a broken file pauses the phone without changing selection', await selected() === 'a' && await page.locator('.btn').count() === 0);
+    };
+    await pause();
+    write('a', game);
+    await run.waitFor();
+    ok('repair restores the selected game', await selected() === 'a');
+    await pause();
+    await page.click('#panel-name');
+    await page.getByText('Other', { exact: true }).click();
+    write('a', game);
+    await page.waitForSelector('#panel-name.many');
+    ok('repair respects a manual choice during the outage', await selected() === 'z');
+
+    // Hold the editor poll to deterministically edit between a read and a write.
+    const initial = await status();
+    await desk.route('**/api/status', (route) => route.fulfill({ json: initial }));
+    await desk.goto(editor);
+    await desk.click('[data-panel="b"]');
+    await save('b', changed);
+    await desk.click('#activate-set');
+    ok('stale activation reloads the edited set without activating it', await until(async () => (
+      await desk.locator('#columns').textContent() === '5' && (await snapshot()).alternatives.b === 'a'
+    )));
+    await save('b', game);
+    await desk.click('#columns-less');
+    await desk.waitForSelector('#conflict-dialog[open]');
+    await desk.click('#conflict-dialog [value="keep"]');
+    ok('a conflicting draft stays local', await desk.locator('#columns').textContent() === '4'
+      && (await snapshot()).panels.find((p) => p.id === 'b').buttons[0].keys === 'KeyP');
+    await desk.click('#columns-less');
+    await desk.click('#conflict-dialog [value="reload"]');
+    ok('discarding a draft loads the current version', await until(async () => await desk.locator('#columns').textContent() === '2'));
+    await desk.click('#activate-set');
+    ok('the reviewed version can be activated', await until(async () => (await snapshot()).alternatives.b === 'b'));
+
+    // Two real tabs. The focused field must not keep old text with a new version.
+    const first = await desk.context().newPage();
+    const second = await desk.context().newPage();
+    for (const tab of [first, second]) {
+      await tab.goto(editor);
+      await tab.click('[data-panel="z"]');
+    }
+    const url = `${editor}/api/panels/z`;
+    const storedName = async () => (await snapshot()).panels.find((p) => p.id === 'z')?.name;
+    await first.bringToFront();
+    await first.focus('#game-name');
+    await second.fill('#game-name', 'Flight');
+    ok('the focused name follows an edit in another tab', await until(async () => (
+      await first.inputValue('#game-name') === 'Flight' && await first.evaluate(() => document.activeElement.id === 'game-name')
+    )));
+    await first.press('#game-name', 'End');
+    await first.keyboard.type('X');
+    ok('typing continues from the version actually displayed', await until(async () => await storedName() === 'FlightX'));
+    await second.close();
+
+    const question = first.waitForEvent('dialog');
+    const deletion = first.click('#delete-game');
+    const prompt = await question;
+    await save('z', { name: 'Changed', buttons: [] });
+    const refused = first.waitForResponse((r) => r.url() === url && r.request().method() === 'DELETE');
+    await prompt.accept();
+    await deletion;
+    ok('an edit during the confirmation prevents deletion and refreshes the tab',
+      (await refused).status() === 412 && await until(async () => await first.inputValue('#game-name') === 'Changed')
+      && await storedName() === 'Changed');
+
+    // Delay only the response. The previous write is already on disk.
+    let committed;
+    const stored = new Promise((resolve) => { committed = resolve; });
+    let deliver;
+    const delivery = new Promise((resolve) => { deliver = resolve; });
+    await first.route(url, async (route) => {
+      const response = await route.fetch();
+      committed(response.status());
+      await delivery;
+      await route.fulfill({ response }).catch(() => {});
+    }, { times: 1 });
+    await first.fill('#game-name', 'First');
+    ok('the previous save is committed', await Promise.race([stored, sleep(6000)]) === 200);
+    await first.fill('#game-name', 'Latest');
+    await first.goto('about:blank');
+    ok('leaving before the first response still saves the last edit',
+      await until(async () => await storedName() === 'Latest'));
+    deliver();
+    await first.goto(editor);
+    await first.waitForSelector('[data-panel="z"]');
+    await first.click('[data-panel="z"]');
+    ok('a successful keepalive leaves no recovery prompt', !await first.isVisible('#recover-dialog'));
+
+    // Lost keepalive: reopen in the same browser and recover explicitly.
+    // Chromium can deliver a keepalive to localhost even under CDP's offline
+    // emulation. Fail the request explicitly before it leaves this page.
+    await first.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (url, init) => (init?.keepalive
+        ? Promise.reject(new TypeError('Failed to fetch')) : send(url, init));
+    });
+    await first.fill('#game-name', 'Recovered');
+    await first.goto('about:blank');
+    await sleep(200);
+    ok('the offline edit has not reached the PC', await storedName() === 'Latest');
+    await save('z', { name: 'Intervening edit', buttons: [] });
+    await first.goto(editor);
+    await first.click('#recover-dialog [value="restore"]', { timeout: 6000 });
+    await first.waitForSelector('#conflict-dialog[open]', { timeout: 6000 });
+    ok('recovery respects an intervening edit', await storedName() === 'Intervening edit');
+    await first.click('#conflict-replace');
+    ok('the browser offers and restores the unsent edit', await until(async () => await storedName() === 'Recovered'));
+    await first.close();
+  } finally {
+    await pc.close();
+    await phone.close();
+    killServer();
+    await removeFolder(folder);
+  }
+}
+
 async function main() {
   const ports = { editor: await freePort(), remote: await freePort() };
   editor = `http://127.0.0.1:${ports.editor}`;
@@ -443,6 +620,7 @@ async function main() {
   };
 
   await firstRun(browser, ports, phoneOptions, watch);
+  await checkSetChanges(browser, ports, phoneOptions);
   seedDemo();
   await startServer(ports);
 
@@ -585,6 +763,8 @@ async function main() {
   ok('and presses nothing', (await held()) === '[]');
   fs.writeFileSync(demoPath, JSON.stringify({ ...withMacro, format: 2, window: 'X4.exe' }));
   await until(async () => (await demoOnPc()).window === 'X4.exe');
+  writePanel('other', { name: 'Unrelated', buttons: [] });
+  await page.waitForSelector('#panel-name.many');
   await sleep(600); // the quiet moment of the phone after a change of the panel is over
   await tapPause();
   ok('a macro lights its button and holds the keys of its step', await until(async () => (
@@ -598,9 +778,11 @@ async function main() {
     (await player.getAttribute('aria-pressed')) === 'true' && (await held()) === '["KeyW"]');
   await page.locator('#menu-close').tap();
   await tapPause();
-  ok('a second touch stops the macro and lets its keys go', await until(async () => (
+  ok('after another game is added a second touch still stops the macro immediately', await until(async () => (
     (await player.getAttribute('aria-pressed')) === 'false' && (await held()) === '[]'
-  )));
+  ), 1500));
+  fs.renameSync(path.join(dataDir, 'panels', 'other'), path.join(dataDir, 'other'));
+  await page.waitForSelector('#panel-name.many', { state: 'detached' });
   // A phone that looks elsewhere ends its macro, like it lets go of a held button.
   await tapPause();
   await until(async () => (await player.getAttribute('aria-pressed')) === 'true' && (await held()) === '["KeyW"]');
@@ -667,9 +849,10 @@ async function main() {
   await touch('touchStart', [{ ...fwd, id: 1 }]);
   await until(async () => (await held()) === '["KeyW"]');
   writePanel('x4', X4);
-  ok('a panel edit releases held keys', await until(async () => (await held()) === '[]'));
-  await touch('touchEnd', [{ ...fwd, id: 1 }]);
   ok('the panel name offers a choice', await until(() => page.locator('#panel-name.many').count()));
+  ok('adding another game keeps the key under the finger down', (await held()) === '["KeyW"]');
+  await touch('touchEnd', [{ ...fwd, id: 1 }]);
+  ok('the same finger still releases it', await until(async () => (await held()) === '[]'));
   await page.locator('#panel-name').tap();
   await page.waitForSelector('#panel-list:not([hidden])');
   await shot(page, 'phone-panel-list');
@@ -682,6 +865,11 @@ async function main() {
   ok('a combo reaches the PC as Ctrl+R', await until(async () => (await status()).recent[0].keys === 'Ctrl+R'));
 
   writePanel('x4', '{ "name": "X4", "buttons": [ { "id": "a", "keys": "Nope" } ] }');
+  ok('a broken panel pauses the controls but keeps the game selector available', await until(async () => (
+    await page.locator('#message').isVisible() && await page.locator('#panel-name.many').count() === 1
+  )));
+  await page.locator('#panel-name').tap();
+  await page.locator('#panel-items button', { hasText: 'Демо' }).tap();
   ok('a broken panel file leaves the other panel working', await until(async () => (
     (await page.locator('#panel-name').textContent()) === 'Демо'
   )));
@@ -854,7 +1042,7 @@ async function main() {
   }));
   ok('a long outcome goes under the name of the press and does not squeeze it',
     pressList.some((press) => press.below) && !pressList.some((press) => press.squeezed), JSON.stringify(pressList));
-  await desk.unroute(/\/api\/status$/);
+  await desk.unrouteAll({ behavior: 'wait' });
   ok('the boxes and the buttons of the footer stand in one line', await desk.evaluate(() => {
     const boxes = document.querySelector('footer .checks').getBoundingClientRect();
     const quit = document.getElementById('quit').getBoundingClientRect();
@@ -1476,9 +1664,8 @@ async function main() {
   ok('a check the PC ended itself is ended on the page too', await until(async () => (
     (await desk.locator('#voice-check-box').isHidden()) && await desk.locator('#voice-check-start').isVisible()
   )));
-  await desk.unroute('**/api/status');
-  await desk.unroute('**/api/voice/check');
-  await desk.unroute('**/api/voice/check/*.wav');
+  // Let a status poll already inside route.fetch() finish its reply first.
+  await desk.unrouteAll({ behavior: 'wait' });
   await until(async () => desk.locator('#voice-check-start').isDisabled());
 
   await desk.fill('#voice-command', '');
@@ -1571,7 +1758,7 @@ async function main() {
     (await desk.locator('#update a').getAttribute('href')) === 'https://github.com/godsfear/game-remote/releases/latest'
     && (await desk.locator('#update a').textContent()) === 'Скачать');
   await shot(desk, 'pc-editor-update', { fullPage: true });
-  await desk.unroute('**/api/status');
+  await desk.unrouteAll({ behavior: 'wait' });
   ok('the notice goes away with the newer version', await until(() => desk.locator('#update').isHidden()));
   await desk.uncheck('#check-updates');
   ok('the switch of the check is saved on the PC', await until(() => settingsFile().check_updates === false));
@@ -1688,6 +1875,21 @@ async function main() {
   ok('the editor opens the imported game', await until(async () => (
     (await desk.locator('#game-list button[aria-current="true"]').getAttribute('data-panel')) === copy.id
   )));
+  const phonePanel = () => page.evaluate(() => localStorage.getItem('gameRemote.panel'));
+  ok('an alternative starts in the editor only', await desk.locator('#activate-set').isVisible()
+    && await phonePanel() === original.id && await page.locator('#panel-name.many').count() === 0);
+  await shot(desk, 'pc-alternative');
+  await desk.click('#activate-set');
+  ok('the phone and editor switch together', await until(async () => (
+    await phonePanel() === copy.id && await desk.locator('#activate-set').isHidden()
+    && await desk.locator(`[data-panel="${copy.id}"] .set-state.active`).count() === 1
+  )));
+  await desk.click(`#game-list button[data-panel="${original.id}"]`);
+  ok('selecting a game to edit does not activate it', await phonePanel() === copy.id);
+  await desk.click('#activate-set');
+  ok('the original can be brought back without reinstalling', await until(async () => (
+    await phonePanel() === original.id && await desk.locator('#activate-set').isHidden()
+  )));
   const [badChooser] = await Promise.all([desk.waitForEvent('filechooser'), desk.click('#import-set')]);
   await badChooser.setFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: Buffer.from('not a zip') });
   ok('a file that is not a set is refused with a reason', await until(async () => (
@@ -1740,6 +1942,24 @@ async function main() {
 
   // "Replace": the set takes the place of the game, which goes to the trash folder.
   const trashBefore = fs.readdirSync(path.join(dataDir, 'trash')).length;
+  // A second tab changes the active set after the dialog has named the first one.
+  const activateElsewhere = (id) => desk.evaluate(async (panel) => {
+    const { panel_versions: versions } = await (await fetch('/api/panels')).json();
+    return (await fetch(`/api/panels/${panel}/activate`, {
+      method: 'POST', headers: { 'If-Match': `"${versions[panel]}"` },
+    })).ok;
+  }, id);
+  const [staleChooser] = await Promise.all([desk.waitForEvent('filechooser'), desk.click('#import-set')]);
+  await staleChooser.setFiles(await download.path());
+  await desk.waitForSelector('#same-dialog[open]');
+  ok('the replacement dialog identifies the current set',
+    (await desk.locator('#same-text').textContent()).includes(original.id));
+  ok('another tab can switch the set before confirmation', await activateElsewhere(copy.id));
+  await desk.click('#same-replace');
+  ok('stale confirmation leaves both sets intact and asks to import again',
+    await until(async () => /import again|импорт заново/i.test(await desk.locator('#save-state').textContent()))
+    && fs.readdirSync(path.join(dataDir, 'trash')).length === trashBefore);
+  await activateElsewhere(original.id);
   await desk.click('#columns-more');
   await saved();
   const [fourthChooser] = await Promise.all([desk.waitForEvent('filechooser'), desk.click('#import-set')]);

@@ -96,6 +96,10 @@
         <label class="field"><span data-i18n="editor.gameName"></span>
           <input id="game-name" type="text" maxlength="60" autocomplete="off">
         </label>
+        <div id="set-choice" hidden>
+          <p id="set-status" role="status"></p>
+          <button id="activate-set" type="button" data-i18n="editor.activateSet"></button>
+        </div>
         <div class="field"><span data-i18n="editor.columns"></span>
           <div class="stepper">
             <button id="columns-less" type="button" aria-label="−">−</button>
@@ -331,6 +335,28 @@
   <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <input id="set-file" type="file" accept=".zip,application/zip" hidden>
   <!-- Asks what to do with an imported set that is called like a game of the PC. -->
+  <dialog id="recover-dialog" aria-labelledby="recover-text">
+    <form method="dialog">
+      <p id="recover-text"></p>
+      <div class="row">
+        <button value="restore" data-i18n="editor.restoreDraft"></button>
+        <button value="later" class="quiet" data-i18n="editor.later"></button>
+        <button value="discard" class="danger" data-i18n="editor.discardDraft"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="conflict-dialog" aria-labelledby="conflict-text">
+    <form method="dialog">
+      <p id="conflict-text"></p>
+      <div class="row">
+        <button value="keep" data-i18n="editor.keepDraft"></button>
+        <button value="reload" class="quiet" data-i18n="editor.loadDisk"></button>
+        <button id="conflict-replace" value="replace" class="danger" data-i18n="editor.replaceDisk"></button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="same-dialog">
     <form method="dialog">
       <p id="same-text"></p>
