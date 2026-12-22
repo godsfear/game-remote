@@ -590,6 +590,28 @@ async function checkSetChanges(browser, ports, phoneOptions) {
     ok('recovery respects an intervening edit', await storedName() === 'Intervening edit');
     await first.click('#conflict-replace');
     ok('the browser offers and restores the unsent edit', await until(async () => await storedName() === 'Recovered'));
+
+    // Every start of the program gives every set a new version. A draft whose
+    // file is still what the draft began from is saved without the question
+    // of a conflict: nobody else changed anything.
+    await first.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (url, init) => (init?.keepalive
+        ? Promise.reject(new TypeError('Failed to fetch')) : send(url, init));
+    });
+    await first.fill('#game-name', 'After restart');
+    await first.goto('about:blank');
+    await sleep(200);
+    ok('the edit before the restart has not reached the PC', await storedName() === 'Recovered');
+    const versionBefore = (await snapshot()).panel_versions.z;
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(file('z'), later, later); // the same text, read anew: a new version
+    ok('the file was read anew', await until(async () => (await snapshot()).panel_versions.z !== versionBefore));
+    await first.goto(editor);
+    await first.click('#recover-dialog [value="restore"]', { timeout: 6000 });
+    ok('a draft outlives a restart without a false conflict',
+      await until(async () => await storedName() === 'After restart')
+      && !await first.isVisible('#conflict-dialog'));
     await first.close();
   } finally {
     await pc.close();

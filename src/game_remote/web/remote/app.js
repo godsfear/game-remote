@@ -191,7 +191,7 @@ function connect() {
   socket.onopen = () => {
     lastPong = performance.now();
     const first = key ? { type: 'hello', key, panel: panelId } : { type: 'pair', code: pairCode, name: deviceName() };
-    socket.send(JSON.stringify({ ...first, panel_versions: true, selective_release: true }));
+    socket.send(JSON.stringify({ ...first, panel_versions: true }));
   };
   socket.onmessage = (event) => { if (socket === ws) onMessage(JSON.parse(event.data)); };
   socket.onclose = (event) => {

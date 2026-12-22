@@ -241,6 +241,10 @@ To try another set, select it in the editor and click **“Make active”**. All
 
 Sets bound to the same executable belong to one game, even if the names differ in case, such as `X4.exe` and `x4.EXE`. For unbound sets, Game Remote compares game names, ignoring case and spaces at either end. Giving two unbound sets different names makes them separate games. To compare sets with different names, bind both to the same window.
 
+The name of the program is all Game Remote knows of a window. If two different games have a program of the same name, such as `Game.exe` or `javaw.exe`, their sets become variants of one game too, and the phone gets only the active one. The editor says so under the name of the set. Before you play, open the set you need in the editor and press **Make active**.
+
+A new game gets a name that is not taken yet: “New game 2” after “New game”. Otherwise it would be a variant of the first one and would not reach the phone.
+
 If you delete the active set, the first remaining set in folder name order becomes active. The same rule applies on upgrade if you already have several sets for one game.
 
 If the folder still exists but Game Remote cannot read `panel.json`, controls for that game pause. Restoring the file brings the selected set back automatically. You can also choose another set with **“Make active”**.

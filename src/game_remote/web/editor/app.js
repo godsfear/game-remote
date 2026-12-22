@@ -86,6 +86,10 @@ let savingCheck = false; // the box of the update check is being saved
 let savingAutostart = false; // and the box of the start with Windows
 const dirty = new Set(); // ids of panels with changes not yet on the PC
 const pending = new Map(); // panel id -> unique id of this tab's in-flight PUT
+// Panel id -> what the PC has, as the text of forFile. A draft kept in the
+// browser carries it: the version of a set is new every time the program reads
+// the file, so after a restart only the text tells that nobody changed the file.
+const bases = new Map();
 const draftKeys = new Map();
 
 function newSaveId() {
@@ -189,6 +193,9 @@ function takePanels(data, failed = []) {
   const unsaved = new Map(panels.filter((panel) => dirty.has(panel.id) || failed.includes(panel.id))
     .map((panel) => [panel.id, panel]));
   panels = data.panels.map((panel) => unsaved.get(panel.id) || panel);
+  for (const panel of data.panels) {
+    if (!unsaved.has(panel.id)) bases.set(panel.id, JSON.stringify(forFile(panel)));
+  }
   const nextVersions = new Map(Object.entries(data.panel_versions));
   for (const [id, draft] of unsaved) {
     if (!nextVersions.has(id)) panels.push(draft);
@@ -334,10 +341,12 @@ async function writeChanges() {
       try {
         const saveId = newSaveId();
         pending.set(id, saveId);
+        const body = forFile(panel);
         const result = await api(`/api/panels/${id}`, {
-          method: 'PUT', headers: { ...matchPanel(id), 'X-Save-Id': saveId }, body: forFile(panel),
+          method: 'PUT', headers: { ...matchPanel(id), 'X-Save-Id': saveId }, body,
         });
         panelVersions.set(id, result.version);
+        bases.set(id, JSON.stringify(body));
         if (!dirty.has(id)) forgetDraft(id);
         takeChoices(result);
         renderGames();
@@ -403,13 +412,14 @@ function fillSetChoice() {
   if (!id) return;
   const active = panels.find((p) => p.id === id);
   el['activate-set'].hidden = panel === active;
-  if (!active) {
-    el['set-status'].textContent = t('editor.setUnavailable', { id });
-    return;
-  }
-  el['set-status'].textContent = panel === active
-    ? t('editor.setInUse', { game: panel.window || panel.name })
-    : t('editor.setOnStandby', { name: active.name, id: active.id });
+  let status;
+  if (!active) status = t('editor.setUnavailable', { id });
+  else if (panel === active) status = t('editor.setInUse', { game: panel.window || panel.name });
+  else status = t('editor.setOnStandby', { name: active.name, id: active.id });
+  // Why these sets are one game: two different games whose program has the
+  // same file name are taken for one too, and the player has to know it.
+  const why = t(panel.window ? 'editor.sameWindow' : 'editor.sameTitle', { window: panel.window });
+  el['set-status'].textContent = `${status} ${why}`;
 }
 
 async function activateSet() {
@@ -2032,7 +2042,7 @@ function forgetDraft(id) {
 
 function keepDraft(panel) {
   const key = draftKeys.get(panel.id) || DRAFT_PREFIX + newSaveId();
-  const draft = { panel, version: panelVersions.get(panel.id) };
+  const draft = { panel, version: panelVersions.get(panel.id), base: bases.get(panel.id) };
   try {
     localStorage.setItem(key, JSON.stringify(draft));
     draftKeys.set(panel.id, key);
@@ -2065,9 +2075,12 @@ async function recoverDrafts() {
     if (dialog.returnValue === 'discard') {
       try { localStorage.removeItem(key); } catch { /* storage disabled */ }
     } else if (dialog.returnValue === 'restore') {
-      // Use the original version. An intervening edit still needs confirmation.
+      // Use the original version: an intervening edit still needs confirmation.
+      // But a file that is still what the draft began from has no other edit to
+      // ask about, though the program has given it a new version since.
       draftKeys.set(panel.id, key);
-      panelVersions.set(panel.id, draft.version);
+      const untouched = draft.base === JSON.stringify(forFile(panels[index]));
+      if (!untouched) panelVersions.set(panel.id, draft.version);
       panels[index] = panel;
       selectPanel(panel.id);
       renderAll();

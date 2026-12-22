@@ -123,6 +123,18 @@ class TargetChanged(Exception):
     """The set shown in the replacement dialog is no longer current."""
 
 
+MAX_NAME = 60  # the longest name of a game
+
+
+def game_of(name: str, window: str | None) -> str:
+    """Which game a set belongs to: sets of one game are variants, and one of
+    them is active. Bound sets share an executable, the name of the program is
+    all the PC knows of a window. Unbound sets share a display name."""
+    if window:
+        return "exe:" + window.lower()
+    return "name:" + name.strip().casefold()
+
+
 class SameName(Exception):
     """An imported set is called like a game that is on the PC already, and
     nobody said yet whether it replaces that game or stands next to it."""
@@ -303,7 +315,7 @@ class Panel(BaseModel):
     # Only in a panel that is shared as a set (see PanelSet): the language its
     # texts are in, e.g. "en". A panel in the user's own folder does not carry it.
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
-    name: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=MAX_NAME)
     # A line or two about the panel as a set: what it is for and what to know
     # before it is installed. Shown where a set is chosen.
     about: str | None = Field(default=None, max_length=MAX_ABOUT)
@@ -402,10 +414,7 @@ class LoadedPanel:
 
     @property
     def game(self) -> str:
-        """Bound sets share an executable. Unbound copies share a display name."""
-        if self.panel.window:
-            return "exe:" + self.panel.window.lower()
-        return "name:" + self.panel.name.strip().casefold()
+        return game_of(self.panel.name, self.panel.window)
 
     def _version(self, name: str) -> int | None:
         """A number that changes when the file of the picture does: its time."""
@@ -945,9 +954,19 @@ class PanelStore:
                     path.unlink()
 
     def create(self, name: str) -> str:
-        """Create an empty panel; returns its id (the folder name)."""
+        """Create an empty panel; returns its id (the folder name).
+
+        A new game has no window yet, and games without a window that share a
+        name are variants of one game: only one of them reaches the phones.
+        So the game gets a name of its own, "New game 2" after "New game".
+        """
         panel_id = self._free_id(name)
-        self.save(panel_id, Panel(name=name))
+        taken = {loaded.game for loaded in self.panels.values()}
+        title, number = name, 1
+        while game_of(title, None) in taken:
+            number += 1
+            title = f"{name[: MAX_NAME - len(str(number)) - 1].rstrip()} {number}"
+        self.save(panel_id, Panel(name=title))
         return panel_id
 
     def _free_id(self, name: str) -> str:

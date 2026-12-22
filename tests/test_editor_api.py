@@ -56,6 +56,19 @@ def test_key_list_for_the_manual_choice(client):
     assert data["modifiers"][0] == "ControlLeft"
 
 
+def variant(client) -> dict:
+    """A second set of the game X4: a new game that is given the name of the
+    first. A game that is only created gets a name of its own."""
+    created = client.post("/api/panels", json={"name": "Variant"}, headers=ORIGIN).json()["id"]
+    renamed = client.put(
+        f"/api/panels/{created}",
+        json={"name": X4["name"], "buttons": []},
+        headers=panel_headers(client, created),
+    )
+    assert renamed.status_code == 200
+    return {"id": created, "revision": renamed.json()["revision"]}
+
+
 def test_create_a_game(client, state):
     created = client.post("/api/panels", json={"name": "X4: Foundations"}, headers=ORIGIN)
     assert created.status_code == 201
@@ -65,6 +78,23 @@ def test_create_a_game(client, state):
     assert json.loads(panel_file(state, "x4-foundations").read_text(encoding="utf-8"))["name"] == (
         "X4: Foundations"
     )
+
+
+def test_a_new_game_is_a_game_of_its_own(client, state):
+    """Games without a window that share a name are variants of one game, and
+    only one of them reaches the phones. Every new game starts with one name."""
+    for name in ("Новая игра", "Новая игра", "новая ИГРА ", "a" * 60, "a" * 60):
+        assert client.post("/api/panels", json={"name": name}, headers=ORIGIN).status_code == 201
+    names = [p["name"] for p in state.hub.panels()]
+    assert names == [
+        "a" * 60,
+        "a" * 58 + " 2",
+        "Demo",
+        "Новая игра",
+        "Новая игра 2",
+        "новая ИГРА 3",
+    ]
+    assert client.get("/api/panels").json()["alternatives"] == {}
 
 
 def test_game_ids_do_not_collide(client):
@@ -379,7 +409,7 @@ def test_late_touch_cannot_press_or_release_the_replacement_binding(client, stat
 
 def test_reactivation_invalidates_old_events_without_changing_the_file_version(client, state):
     client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
-    pid = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()["id"]
+    pid = variant(client)["id"]
     shown = panel_headers(client)
     phone = TestClient(create_remote_app(state), client=("192.168.1.50", 50000))
     with phone.websocket_connect("/ws") as ws:
@@ -426,7 +456,7 @@ def test_closing_write_can_follow_only_its_own_unacknowledged_save(client, state
 
 def test_stale_editor_can_neither_activate_nor_overwrite_another_edit(client, state):
     client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
-    pid = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()["id"]
+    pid = variant(client)["id"]
     url = f"/api/panels/{pid}"
     stale = panel_headers(client, pid)
     other = panel_headers(client)
@@ -714,7 +744,7 @@ def test_failed_switch_keeps_previous_set(client, state, monkeypatch):
         raise OSError("disk full")
 
     client.put("/api/panels/demo", json=X4, headers=panel_headers(client))
-    data = client.post("/api/panels", json={"name": X4["name"]}, headers=ORIGIN).json()
+    data = variant(client)
     monkeypatch.setattr("game_remote.state.save_user_settings", fail)
     response = client.post(
         f"/api/panels/{data['id']}/activate", headers=panel_headers(client, data["id"])
