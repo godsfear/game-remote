@@ -1,0 +1,3 @@
+# The page checks its own script by a hash in Content-Security-Policy. With CRLF
+# on a Windows checkout the bytes differ and the browser refuses the script.
+tools/tracking_pages/index.html text eol=lf
