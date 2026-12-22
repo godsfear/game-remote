@@ -1,5 +1,47 @@
 # Изменения / Changelog
 
+## 0.17.0
+
+У одной игры работает один набор, остальные ждут в редакторе.
+
+- **Один активный набор на игру.** Раньше два набора одной игры стояли рядом: телефон показывал оба, а голосовая команда, которая есть в обоих, не срабатывала, будто сказана дважды. Теперь наборы одной игры считаются её вариантами, и работает один из них: на всех устройствах и для голоса. Остальные видны только в редакторе. Под названием такого набора в списке игр написано «Активен» или «Неактивен» и имя его папки.
+- **Как сравнить два набора.** При импорте выберите «Добавить рядом»: прежний набор останется активным. Чтобы попробовать другой, откройте его в редакторе и нажмите «Сделать активным». Вернуться можно той же кнопкой. Выбор хранится на этом ПК и в экспортированный набор не попадает.
+- **Что считается одной игрой.** Наборы, привязанные к окну, — те, у которых одно имя программы, без учёта регистра. Наборы без привязки — те, у которых одно название. Имя программы — всё, что ПК знает об окне. Поэтому две разные игры, у которых программа называется одинаково, например `Game.exe`, тоже окажутся вариантами одной игры, и на телефоне будет только активный набор. Редактор пишет об этом под названием набора.
+- **Переключение не нажимает лишнего.** Касание или голосовая команда, которые были в пути к прежнему набору, в новом ничего не нажмут, и после возврата к прежнему тоже. Кнопки прежнего набора, которые были удержаны, отпускаются, его макросы останавливаются.
+- **Правка одной игры не мешает другой.** Раньше любое сохранение в редакторе отпускало клавиши, удержанные на всех телефонах. Теперь отпускаются только клавиши той игры, которую изменили.
+- **Две вкладки редактора.** Редактор записывает, делает активным и удаляет только ту версию набора, которую прочитал. Если набор тем временем изменили в другой вкладке или прямо в файле, редактор спрашивает: оставить свой черновик, загрузить версию с диска или записать поверх неё. Правка, которая не дошла до ПК, когда вкладку закрыли, предлагается снова при следующем открытии редактора в том же браузере.
+- **Замена при импорте.** Вопрос «заменить или добавить рядом» называет папку набора, который будет заменён. Если, пока вы отвечали, этот набор изменили, удалили или сделали неактивным, замена отменяется: начните импорт заново.
+- **Файл набора не читается.** Пока папка активного набора на месте, а его `panel.json` прочитать нельзя, управление этой игрой ждёт. Другой набор сам его место не займёт. Когда файл вернётся, вернётся и набор.
+- **Новая игра** получает название, которого ещё нет: «Новая игра 2» после «Новая игра».
+
+Формат панели прежний, восьмой. Наборы и панели читаются как раньше.
+
+После обновления: если для одной игры у вас уже стояло несколько наборов, активным станет первый по имени папки. Откройте нужный в редакторе и нажмите «Сделать активным». Страницы редактора и пульта, которые были открыты, перезагрузите. Страница пульта от 0.16.0, оставшаяся открытой, переподключится сама, когда список игр изменится в первый раз.
+
+В репозитории появился эксперимент: слежение за головой и взглядом камерой телефона, см. [docs/tracking.md](https://github.com/godsfear/game-remote/blob/main/docs/tracking.md). В программу он не входит, и `GameRemote.exe` о нём ничего не знает.
+
+Обновление: скачайте новый `GameRemote.exe` и запускайте его вместо старого. Игры, кнопки и подключённые устройства остаются на месте. Версии начиная с 0.5.0 сообщат об этом выпуске сами, строкой вверху страницы на ПК.
+
+One game has one set at work, the others wait in the editor.
+
+- **One active set for a game.** Two sets of one game used to stand side by side: the phone showed both, and a voice command that both had did not work, as if said twice. Now the sets of one game are its variants, and one of them works: on every device and for the voice. The others are seen only in the editor. Under the name of such a set the list of games says "Active" or "Inactive" and the name of its folder.
+- **How to compare two sets.** On import choose "Add next to it": the set you had stays active. To try the other one, open it in the editor and press "Make active". The same button takes you back. The choice is kept on this PC and does not go into an exported set.
+- **What is one game.** Sets bound to a window are those with one name of the program, whatever the case of the letters. Sets without a window are those with one name. The name of the program is all the PC knows of a window. So two different games whose program has the same name, `Game.exe` for one, become variants of one game too, and the phone gets only the active set. The editor says so under the name of the set.
+- **A switch presses nothing by mistake.** A touch or a voice command that was on its way to the set before presses nothing in the new one, also after you come back. The buttons of the set before that were held go up, and its macros stop.
+- **Editing one game leaves another alone.** Any save in the editor used to let go of the keys held on every phone. Now only the keys of the game that was changed go up.
+- **Two tabs of the editor.** The editor writes, makes active and deletes only the version of a set it has read. When the set was changed meanwhile, in another tab or in the file itself, the editor asks: keep your draft, load the version on the disk, or write over it. An edit that did not reach the PC when the tab was closed is offered again the next time the editor is opened in the same browser.
+- **Replacing on import.** The question "replace or add next to it" names the folder of the set to be replaced. If that set was changed, deleted or made inactive while you answered, nothing is replaced: start the import again.
+- **The file of a set cannot be read.** While the folder of the active set is there and its `panel.json` cannot be read, the game waits. Another set does not take its place by itself. When the file is back, so is the set.
+- **A new game** gets a name that is not taken: "New game 2" after "New game".
+
+The format of a panel is the same, the eighth. Sets and panels are read as before.
+
+After the update: if one game had several sets already, the first by the name of the folder becomes active. Open the one you want in the editor and press "Make active". Reload the pages of the editor and of the remote that were open. A page of the remote from 0.16.0 that stayed open reconnects by itself the first time the list of games changes.
+
+The repository has an experiment now: tracking the head and the gaze with the camera of the phone, see [docs/tracking.md](https://github.com/godsfear/game-remote/blob/main/docs/tracking.md). It is not a part of the program, and `GameRemote.exe` knows nothing of it.
+
+Updating: download the new `GameRemote.exe` and start it in place of the old one. Games, buttons and paired devices stay where they are. Versions from 0.5.0 on tell about this release by themselves, in a line at the top of the page on the PC.
+
 ## 0.16.0
 
 Готовые наборы ставятся прямо из редактора.
