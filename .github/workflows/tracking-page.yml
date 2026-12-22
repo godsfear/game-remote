@@ -1,0 +1,36 @@
+name: Tracking page
+
+# The page a phone opens to check the certificate of its PC, see docs/tracking.md.
+# It goes out from main, so the page and the lab that makes the certificates
+# change together. Pages of the repository must take their source from
+# GitHub Actions (Settings, Pages), not from a branch.
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/tracking_pages/**
+      - .github/workflows/tracking-page.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tracking-page
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: tools/tracking_pages
+      - id: deploy
+        uses: actions/deploy-pages@v4
