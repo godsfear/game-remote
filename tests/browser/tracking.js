@@ -178,6 +178,13 @@ async function checkCamera(browser, base) {
   assert.match(await pc.innerText('#voiceState'),/Нет локального русского голоса/);
   await pc.click('#zero');
   await pc.waitForSelector('#download');
+  // The PC has the centre too: it counts the angles for opentrack itself. The
+  // page says what the PC knows, so that a view that does not turn has a reason.
+  await pc.waitForFunction(() => /на 127\.0\.0\.1:9\. Центр задан, повороты уходят/
+    .test(document.getElementById('opentrack').textContent));
+  const centred = async () => (await (await pc.request.get(base+'/opentrack')).json()).centred;
+  for (let i = 0; i < 40 && !await centred(); i++) await pc.waitForTimeout(50);
+  assert.equal(await centred(),true);
   const [download] = await Promise.all([pc.waitForEvent('download'),pc.click('#download')]);
   const {camera} = JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
   assert.equal(camera.initial.width,1280);
@@ -207,6 +214,8 @@ async function checkCamera(browser, base) {
   assert.equal(await pc.isEnabled('#train'),true);
   await phone.click('#stop');
   await pc.waitForSelector('#setup');
+  // The same tab will come back: the phone has not moved, the centre stays.
+  assert.equal(await centred(),true);
   // The results outlive the camera, with the mode they were measured in.
   const [kept] = await Promise.all([pc.waitForEvent('download'),pc.click('#download')]);
   const later = JSON.parse(require('node:fs').readFileSync(await kept.path(),'utf8'));
@@ -289,7 +298,7 @@ async function run() {
   });
   const base = 'http://127.0.0.1:' + port;
   const server = spawn(process.env.PYTHON || 'python', [
-    'tools/tracking_lab.py','--port',String(port),'--no-browser','--local-only',
+    'tools/tracking_lab.py','--port',String(port),'--no-browser','--local-only','--opentrack','127.0.0.1:9',
   ], { windowsHide: true, stdio: ['ignore','pipe','inherit'] });
   let browser;
   try {

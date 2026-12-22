@@ -9,7 +9,9 @@ import logging
 import math
 import secrets
 import shutil
+import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tarfile
@@ -33,6 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from game_remote.config import default_data_dir  # noqa: E402
 from game_remote.netinfo import is_local_client, lan_addresses  # noqa: E402
+from tools.tracking_opentrack import look  # noqa: E402
 from tools.tracking_transfer import at_home, certificate_url  # noqa: E402
 
 WEB = ROOT / "tools" / "tracking"
@@ -122,6 +125,56 @@ class CameraReport(CameraData):
         return self
 
 
+class Centre(CameraData):
+    # The rotation matrix of the head at rest, as the page of the PC took it.
+    neutral: list[float] | None = Field(default=None, min_length=9, max_length=9)
+
+    @model_validator(mode="after")
+    def check_matrix(self):
+        if self.neutral and any(abs(x) > 1.01 for x in self.neutral):
+            raise ValueError("Not a rotation matrix")
+        return self
+
+
+def angles(base, frame):
+    """Yaw, pitch and roll of the head in degrees, against its pose at rest.
+
+    The same count as ``angles`` in tools/tracking/math.mjs, which the page of
+    the PC shows: R_neutral^T R takes away the fixed turn of a camera that
+    stands aside or below. Left is a negative yaw, chin up a positive pitch, a
+    tilt to the left shoulder a negative roll.
+    """
+
+    def dot(i, j):
+        return base[i] * frame[j] + base[i + 1] * frame[j + 1] + base[i + 2] * frame[j + 2]
+
+    yaw = -math.degrees(math.atan2(dot(0, 6), dot(6, 6)))
+    pitch = math.degrees(math.atan2(dot(3, 6), math.hypot(dot(0, 6), dot(6, 6))))
+    roll = math.degrees(math.atan2(dot(3, 0), dot(3, 3)))
+    return yaw, pitch, roll
+
+
+# What the input "UDP over network" of opentrack listens on unless the user chose another.
+OPENTRACK_PORT = 4242
+
+
+def opentrack_address(text):
+    """Where the head pose goes. "auto": to the opentrack on this PC, whose port
+    is looked for. "off": nowhere. HOST:PORT: there, as (address, port); a name
+    is looked up once, here, and a wrong one is said at the start, not swallowed
+    with every packet."""
+    if text in ("auto", "off"):
+        return "auto" if text == "auto" else None
+    host, _, port = text.rpartition(":")
+    if not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise argparse.ArgumentTypeError("Expected auto, off or HOST:PORT")
+    try:
+        found = socket.getaddrinfo(host, int(port), socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError as exc:
+        raise argparse.ArgumentTypeError(f"No IPv4 address for {host!r}") from exc
+    return found[0][4]
+
+
 def valid_frame(frame):
     # 3x3 rotation, two iris coordinates, eye visibility, frame rate, optional rejection.
     return frame == [] or (
@@ -131,7 +184,7 @@ def valid_frame(frame):
     )
 
 
-def make_lab(port, links, assets, fingerprint="", authority=None):
+def make_lab(port, links, assets, fingerprint="", authority=None, opentrack=None):
     token = secrets.token_urlsafe(24)
     reconnect = None
     generation = 0
@@ -160,7 +213,51 @@ def make_lab(port, links, assets, fingerprint="", authority=None):
     source = None
     camera = None
     confirmation = None
+    # The pose of the head at rest. The page of the PC takes it ("set the centre"),
+    # and the PC counts the angles for opentrack from it: the page may be hidden
+    # behind the game, where a browser slows its scripts down.
+    neutral = None
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if opentrack else None
+    if udp:
+        udp.setblocking(False)
+    # Where the packets go, and what is known of the opentrack there:
+    # "off", "fixed" (an address was given), or what was seen on this PC:
+    # "unknown", "absent", "silent" (runs, listens on nothing), "listening".
+    auto = opentrack == "auto"
+    target = ("127.0.0.1", OPENTRACK_PORT) if auto else opentrack
+    seen = "unknown" if auto else "fixed" if opentrack else "off"
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def aim(found):
+        """Takes what Windows says of the opentrack on this PC. Without a port to
+        aim at the packets still go to the usual one: they harm nobody, and a
+        lookup that is wrong must not be worse than no lookup."""
+        nonlocal target, seen
+        port = OPENTRACK_PORT
+        if found is None:
+            seen = "unknown"
+        elif not found.running:
+            seen = "absent"
+        elif not found.ports:
+            seen = "silent"
+        else:
+            seen = "listening"
+            port = OPENTRACK_PORT if OPENTRACK_PORT in found.ports else found.ports[0]
+        target = ("127.0.0.1", port)
+
+    app.state.aim = aim if auto else None
+
+    def steer(frame):
+        """One packet as the input "UDP over network" of opentrack reads it: six
+        doubles, x y z yaw pitch roll, 48 bytes (tracker-udp in its sources). The
+        shifts are zero. opentrack counts the pitch down and the roll to the left
+        (proto-ft turns the pitch over for freetrack, whose pitch is up); this
+        lab counts both the other way."""
+        if not (udp and neutral and frame):
+            return
+        yaw, pitch, roll = angles(neutral, frame)
+        with contextlib.suppress(OSError):
+            udp.sendto(struct.pack("<6d", 0, 0, 0, yaw, -pitch, -roll), target)
 
     def local(request):
         return request.url.scheme in ("ws", "http") and request.headers.get("host") in pc
@@ -211,6 +308,28 @@ def make_lab(port, links, assets, fingerprint="", authority=None):
         except (WebSocketDisconnect, RuntimeError, OSError):
             raise HTTPException(409) from None
         return {"started": True}
+
+    @app.post("/centre")
+    async def centre(request: Request, body: Centre):
+        nonlocal neutral
+        if (
+            not local(request)
+            or request.headers.get("origin") != f"http://{request.headers['host']}"
+        ):
+            raise HTTPException(403)
+        # Without a camera there is no pose to count from.
+        neutral = body.neutral if source else None
+        return {"centred": neutral is not None}
+
+    @app.get("/opentrack")
+    async def where_the_pose_goes(request: Request):
+        if not local(request):
+            raise HTTPException(403)
+        return {
+            "state": seen,
+            "address": f"{target[0]}:{target[1]}" if target else None,
+            "centred": neutral is not None,
+        }
 
     @app.get("/setup")
     async def setup(request: Request):
@@ -339,7 +458,7 @@ def make_lab(port, links, assets, fingerprint="", authority=None):
 
     @app.websocket("/stream")
     async def stream(ws: WebSocket):
-        nonlocal source, token, reconnect, generation, arrived, camera, confirmation
+        nonlocal source, token, reconnect, generation, arrived, camera, confirmation, neutral
         origin = ws.headers.get("origin")
         if not is_local_client(ws.client.host) or origin not in {
             *links,
@@ -365,6 +484,10 @@ def make_lab(port, links, assets, fingerprint="", authority=None):
                 reconnect = secrets.token_urlsafe(32)
                 generation += 1
                 arrived = False
+                # Another phone, or the same one put elsewhere: another pose at rest.
+                # The same tab that comes back keeps the centre: the phone has not
+                # moved, and the player is in the game, not at this page.
+                neutral = None
             elif not resumed:
                 await ws.close(code=4003)
                 return
@@ -386,6 +509,7 @@ def make_lab(port, links, assets, fingerprint="", authority=None):
                 if not valid_frame(frame):
                     await ws.close(code=4002)
                     return
+                steer(frame)
                 await publish(frame)
         except (WebSocketDisconnect, TimeoutError, ValueError, KeyError):
             pass
@@ -474,6 +598,14 @@ async def refresh_network(app, server, folder, port, addresses, identity):
             logging.exception("Tracking TLS refresh failed")
 
 
+async def look_for_opentrack(aim):
+    """opentrack opens its port when the user presses "Start" there, and may be
+    started or closed at any time: ask Windows again every two seconds."""
+    while True:
+        aim(await asyncio.to_thread(look))
+        await asyncio.sleep(2)
+
+
 async def run(args, folder):
     assets = prepare()
     port = args.port
@@ -497,7 +629,7 @@ async def run(args, folder):
         fingerprint = fingerprint_of(cert)
         links.extend(f"https://{ip}:{port + 1}" for ip in addresses)
     links.append(f"http://localhost:{port}")
-    app = make_lab(port, links, assets, fingerprint, identity)
+    app = make_lab(port, links, assets, fingerprint, identity, args.opentrack)
 
     def server(host, number, **options):
         return uvicorn.Server(
@@ -520,6 +652,7 @@ async def run(args, folder):
     tasks = [asyncio.create_task(s.serve()) for s in servers]
     stop = asyncio.create_task(app.state.stop.wait())
     refresh = None
+    lookout = None
     try:
         while not all(s.started for s in servers):
             if any(t.done() for t in tasks):
@@ -529,17 +662,24 @@ async def run(args, folder):
             refresh = asyncio.create_task(
                 refresh_network(app, servers[-1], folder, port, addresses, identity)
             )
+        if app.state.aim:
+            lookout = asyncio.create_task(look_for_opentrack(app.state.aim))
         url = f"http://127.0.0.1:{port}/"
         print(f"Tracking Lab: {url}  |  Ctrl+C to stop", flush=True)
+        if args.opentrack == "auto":
+            print("The head pose goes to the opentrack on this PC", flush=True)
+        elif args.opentrack:
+            print("The head pose goes to opentrack at {}:{}".format(*args.opentrack), flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         await asyncio.wait([*tasks, stop], return_when=asyncio.FIRST_COMPLETED)
     finally:
         stop.cancel()
 
-        if refresh:
-            refresh.cancel()
-            await asyncio.gather(refresh, return_exceptions=True)
+        for task in (refresh, lookout):
+            if task:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         for s in servers:
             s.should_exit = True
         await asyncio.gather(*tasks)
@@ -555,6 +695,14 @@ if __name__ == "__main__":
     parser.add_argument("--cert", type=Path)
     parser.add_argument("--key", type=Path)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument(
+        "--opentrack",
+        type=opentrack_address,
+        default="auto",
+        metavar="HOST:PORT",
+        help='Where opentrack listens with its input "UDP over network". "auto" (default): '
+        'on this PC, the port is looked for. "off": send nothing',
+    )
     args = parser.parse_args()
     if bool(args.cert) != bool(args.key) or (args.cert and not args.wifi):
         parser.error("Use --cert cert.pem --key key.pem together in Wi-Fi mode.")

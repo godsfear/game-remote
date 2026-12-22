@@ -528,6 +528,10 @@ function record() {
   const frame = center(samples);
   if (mode === 'zero') {
     neutral = frame.slice(0,9);
+    // The PC counts the angles for opentrack from the same centre. It keeps it
+    // until another phone is paired, whatever happens to this page or its window.
+    fetch('/centre', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({neutral})}).catch(() => {});
     calibration = null;
     clearReport();
     const jitter = median(samples.map(f => Math.hypot(...angles(neutral, f))));
@@ -645,4 +649,28 @@ setInterval(() => {
   $('state').textContent = 'Нет свежих измерений';
   $('cursor').hidden = true;
 }, 300);
+
+// What the PC knows of opentrack and of the centre. When the view in the game
+// does not turn, this line tells on whose side the pause is.
+const OPENTRACK = {
+  absent:'opentrack не запущен. Запустите его, выберите вход «UDP over network» и нажмите Start.',
+  silent:'opentrack запущен, но не слушает сеть. Выберите в нём вход «UDP over network» и нажмите Start.',
+  listening:'opentrack слушает порт {port}.',
+  fixed:'Повороты головы предназначены opentrack на {address}.',
+  unknown:'Этот ПК не может узнать, запущен ли opentrack. Повороты головы идут на {address}.',
+};
+async function showOpentrack() {
+  if (stopped) return;
+  let data;
+  try { data = await (await fetch('/opentrack')).json(); } catch { return; }
+  $('opentrack').hidden = data.state === 'off';
+  if (data.state === 'off') return;
+  const waits = data.state === 'absent' || data.state === 'silent';
+  $('opentrack').textContent = OPENTRACK[data.state].replace('{address}', data.address)
+    .replace('{port}', data.address.split(':').pop()) +
+    (data.centred ? (waits ? ' Центр задан.' : ' Центр задан, повороты уходят.') :
+      ' Центр не задан: нажмите «1. Задать центр».');
+}
+setInterval(showOpentrack, 2000);
+showOpentrack();
 setup().then(connect).catch(e => { $('state').textContent = e.message; });
