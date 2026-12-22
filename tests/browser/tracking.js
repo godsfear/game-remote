@@ -88,6 +88,10 @@ async function checkCamera(browser, base) {
   const phone = await browser.newPage();
   const errors = [];
   for (const page of [pc,phone]) page.on('pageerror',e=>errors.push(String(e)));
+  // The same on every machine: a PC without a voice. The page then keeps to the
+  // written prompts and its box "voice" is off. A machine of the CI has no
+  // Russian voice of its own, the owner's PC has one.
+  await pc.addInitScript(() => Object.defineProperty(window,'speechSynthesis',{value:undefined}));
   await pc.goto(base);
   await pc.waitForSelector('#qr[src]');
   const {urls} = await (await pc.request.get(base+'/setup')).json();
@@ -170,7 +174,8 @@ async function checkCamera(browser, base) {
   await pc.reload();
   await pc.waitForSelector('#desk');
   assert.match(await pc.innerText('#chosen'),/1920 × 1080/);
-  await pc.uncheck('#voice');
+  assert.equal(await pc.isDisabled('#voice'),true);
+  assert.match(await pc.innerText('#voiceState'),/Нет локального русского голоса/);
   await pc.click('#zero');
   await pc.waitForSelector('#download');
   const [download] = await Promise.all([pc.waitForEvent('download'),pc.click('#download')]);
