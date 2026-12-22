@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-EHF1Crg1Z51UQbSKHHJFFWLSCupJO+QwUojn/eRFJFU='">
+<link rel="icon" href="data:,">
+<title>Сертификат для Android · Game Remote</title>
+<style>
+  :root { color-scheme:dark; font:16px/1.55 system-ui,sans-serif; background:#0c121e; color:#eef4ff }
+  body { margin:0 }
+  main { width:min(480px,91%); margin:0 auto; padding:clamp(22px,4vh,52px) 0; overflow-wrap:anywhere }
+  header { display:flex; align-items:center; gap:10px; font-size:12px; letter-spacing:.13em; font-weight:800; color:#76edc8 }
+  h1 { font-size:clamp(23px,6.6vw,33px); line-height:1.2; letter-spacing:-.035em; margin:14px 0 22px }
+  h2 { display:flex; align-items:center; gap:10px; font-size:18px; line-height:1.3; margin:0 }
+  h2 span { flex:none; width:28px; line-height:28px; border-radius:50%; background:#203d43; color:#86f2d3; text-align:center; font-size:15px }
+  p { color:#becce0; margin:12px 0 0 }
+  b { color:#eef4ff }
+  section { padding:clamp(14px,4.5vw,22px); border:1px solid #314259; border-radius:18px; background:#142033; margin:14px 0 }
+  #name { display:block; font-size:15px }
+  #result { margin-top:14px }
+  #verified { font-size:14px; color:#76edc8; margin:0 0 10px }
+  #save { display:block; margin-top:16px; padding:13px; font-weight:700; text-align:center; color:#0b3025; background:#76edc8; text-decoration:none; border-radius:12px }
+  select { width:100%; margin-top:14px; padding:12px; font:inherit; background:#0c1525; border:1px solid #637994; border-radius:10px; color:inherit }
+  :focus-visible { outline:3px solid #76edc8; outline-offset:3px }
+  ol { padding:0; list-style:none; margin:16px 0 0 }
+  li { position:relative; padding:0 0 14px 24px; line-height:1.35; font-weight:550 }
+  li::before { content:""; position:absolute; left:1px; top:.39em; width:9px; height:9px; background:#76edc8; border-radius:50% }
+  li:not(:last-child)::after { content:""; position:absolute; left:5px; top:1.16em; bottom:0; width:1px; background:#456878 }
+  li:last-child { color:#86f2d3; padding-bottom:0 }
+  details { border-top:1px solid #314259; margin-top:16px; padding-top:8px; font-size:14px }
+  summary { color:#a6ccff; cursor:pointer; padding:8px 0 }
+  details p { margin:4px 0 8px }
+  .small { font-size:14px }
+  [hidden] { display:none!important }
+  #error { color:#ffb799 }
+  footer { border-top:1px solid #314259; margin-top:26px; font-size:13px; color:#a3b4cd; padding-top:16px }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg width="24" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 2 3 5v7q0 7 9 12 9-5 9-12V5Z"/><path d="m8 12 3 3 5-6"/>
+    </svg>
+    GAME REMOTE &nbsp; / &nbsp; TRACKING
+  </header>
+  <h1>Сертификат для Android</h1>
+  <section>
+    <h2><span>1</span> Скачайте сертификат</h2>
+    <p id="notice" role="status">Откройте эту страницу по первому QR-коду из мастера на своём компьютере.</p>
+    <noscript>Для проверки файла и выбора телефона включите JavaScript в Chrome.</noscript>
+    <p id="error" role="alert" hidden></p>
+    <div id="result" hidden>
+      <p id="verified">✓ SHA-256 и подпись проверены</p>
+      <b id="name"></b>
+      <a id="save" hidden>Скачать сертификат</a>
+    </div>
+    <p class="small">Устанавливайте сертификат только со своего ПК на личный телефон. Android может доверять этому центру и на других сайтах.</p>
+  </section>
+  <div id="guide" hidden>
+    <section>
+      <h2><span>2</span> <label for="brand">Выберите производителя</label></h2>
+      <select id="brand">
+        <option value="" disabled selected>Марка телефона</option>
+        <option value="xiaomi">Xiaomi, Redmi, POCO</option>
+        <option value="samsung">Samsung</option>
+        <option value="pixel">Google Pixel</option>
+        <option value="huawei">Huawei, HONOR</option>
+        <option value="oppo">OPPO, realme</option>
+        <option value="oneplus">OnePlus</option>
+        <option value="motorola">Motorola, Nokia</option>
+        <option value="other">Другой Android</option>
+      </select>
+      <div id="xiaomi" hidden>
+        <select id="system" aria-label="Версия системы Xiaomi">
+          <option value="hyperos">HyperOS</option>
+          <option value="miui">MIUI</option>
+        </select>
+        <p class="small">Если видите «Пароли и безопасность», выберите MIUI. Версию можно узнать в разделе «О телефоне».</p>
+      </div>
+      <div id="directions" aria-live="polite" hidden>
+        <p>Когда файл появится в загрузках, нажмите <b>«Файл на телефоне»</b> на ПК. На телефоне откройте <b>Настройки</b> и пройдите по пунктам сверху вниз.</p>
+        <ol id="path"></ol>
+        <p id="hint" class="small"></p>
+      </div>
+      <details>
+        <summary>Не нашли нужный пункт?</summary>
+        <p>В поиске настроек введите <b>сертификат</b> или <b>шифрование</b>. Откройте «Установка сертификатов» и выберите «Сертификат ЦС». На рабочем телефоне администратор может запретить установку.</p>
+      </details>
+    </section>
+    <div id="finish" hidden>
+      <section>
+        <h2><span>3</span> Установите сертификат</h2>
+        <p>Нужен <b>сертификат центра сертификации (ЦС или CA)</b>. Пропустите варианты «Wi-Fi» и «VPN и приложения».</p>
+        <p>Прочитайте предупреждение Android. Если доверяете этому ПК, подтвердите установку и разблокируйте телефон по запросу.</p>
+        <p>В папке «Загрузки» найдите <b id="file"></b>. Сверьте имя файла с карточкой в мастере на ПК и выберите этот файл.</p>
+        <details>
+          <summary>Как проверить или отменить установку?</summary>
+          <p>В настройках найдите «Доверенные учётные данные» и откройте вкладку «Пользовательские». Сверьте имя центра Game Remote Tracking CA с мастером. Чтобы отменить доверие, удалите только этот центр. Удаление файла из загрузок доверие не отменяет.</p>
+        </details>
+      </section>
+      <section>
+        <h2><span>4</span> Подключите камеру</h2>
+        <p>На ПК нажмите <b>«Установил, к QR-коду»</b>. Подключите телефон к той же домашней сети, отсканируйте новый QR-код и откройте его в Chrome.</p>
+        <p>Если Chrome предупреждает о сертификате, остановитесь и проверьте установку. Иначе нажмите <b>«Включить фронтальную камеру»</b> и разрешите доступ.</p>
+        <p class="small">В следующий раз достаточно QR-кода камеры.</p>
+      </section>
+    </div>
+  </div>
+  <footer>Проверка выполняется в браузере. Страница не отправляет сертификат на сервер и не запрашивает доступ к камере.</footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const check = ok => { if (!ok) throw Error('invalid'); };
+const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
+
+// Read only the narrow X.509 profile issued by Tracking Lab. Never turn an
+// arbitrary fragment into a download, even if it has a matching digest.
+function reader(data) {
+  let pos = 0;
+  return {
+    take(tag, full = false) {
+      const start = pos;
+      check(data[pos++] === tag);
+      let size = data[pos++];
+      if (size === 129) size = data[pos++];
+      else if (size === 130) size = data[pos++] * 256 + data[pos++];
+      else check(size < 128);
+      const content = pos;
+      pos += size;
+      check(pos <= data.length);
+      return data.subarray(full ? start : content, pos);
+    },
+    end() { check(pos === data.length); }
+  };
+}
+
+function integer32(value) {
+  if (value.length === 33 && value[0] === 0) value = value.subarray(1);
+  check(value.length > 0 && value.length <= 32);
+  const out = new Uint8Array(32);
+  out.set(value, 32 - value.length);
+  return out;
+}
+
+async function certificateId(bytes) {
+  const outer = reader(bytes);
+  const cert = reader(outer.take(48));
+  outer.end();
+  const signed = cert.take(48, true);
+  const algorithm = '06082a8648ce3d040302'; // ecdsa-with-SHA256
+  check(hex(cert.take(48)) === algorithm);
+  const signature = cert.take(3);
+  cert.end();
+  check(signature[0] === 0);
+  const pair = reader(signature.subarray(1));
+  const rs = reader(pair.take(48));
+  pair.end();
+  const raw = new Uint8Array([...integer32(rs.take(2)), ...integer32(rs.take(2))]);
+  rs.end();
+
+  const tbs = reader(reader(signed).take(48));
+  check(hex(tbs.take(160)) === '020102');
+  tbs.take(2);
+  check(hex(tbs.take(48)) === algorithm);
+  const issuer = tbs.take(48);
+  const validity = reader(tbs.take(48));
+  const text = new TextDecoder('utf-8', {fatal:true});
+  const start = text.decode(validity.take(23));
+  const end = text.decode(validity.take(23));
+  validity.end();
+  const now = new Date().toISOString().replace(/\D/g,'').slice(2,14) + 'Z';
+  check(/^\d{12}Z$/.test(start) && /^\d{12}Z$/.test(end) && start <= now && now <= end);
+  check(hex(issuer) === hex(tbs.take(48)));
+  const name = reader(issuer);
+  const set = reader(name.take(49));
+  name.end();
+  const cn = reader(set.take(48));
+  set.end();
+  check(hex(cn.take(6)) === '550403');
+  const match = /^Game Remote Tracking CA ([0-9A-F]{8})$/.exec(text.decode(cn.take(12)));
+  cn.end();
+  check(match);
+  const key = await crypto.subtle.importKey('spki', tbs.take(48, true),
+    {name:'ECDSA', namedCurve:'P-256'}, false, ['verify']);
+  const extensions = reader(reader(tbs.take(163)).take(48));
+  tbs.end();
+  // BasicConstraints CA=true, pathLen=0 and KeyUsage certSign + crlSign.
+  check(hex(extensions.take(48)) === '0603551d130101ff040830060101ff020100');
+  check(hex(extensions.take(48)) === '0603551d0f0101ff040403020106');
+  const ski = hex(extensions.take(48));
+  check(/^0603551d0e04160414[0-9a-f]{40}$/.test(ski));
+  check(hex(extensions.take(48)) === '0603551d23041830168014' + ski.slice(-40));
+  // Critical NameConstraints: only 10/8, 172.16/12, 192.168/16, 169.254/16 and
+  // the DNS subtree "invalid". A root that may vouch for any site is refused.
+  check(hex(extensions.take(48)) === '0603551d1e0101ff043f303da03b' +
+    '300a87080a000000ff000000300a8708ac100000fff00000300a8708c0a80000ffff0000' +
+    '300a8708a9fe0000ffff000030098207696e76616c6964');
+  extensions.end();
+  check(await crypto.subtle.verify({name:'ECDSA', hash:'SHA-256'}, key, raw, signed));
+  return match[1];
+}
+
+const encryption = 'Шифрование и учётные данные';
+const install = 'Установка сертификатов';
+const storage = 'Установить из хранилища';
+const secure = 'Безопасность и конфиденциальность';
+const more = 'Дополнительные настройки безопасности';
+const routes = {
+  hyperos: ['Отпечатки, данные лица и защита устройства', 'Конфиденциальность', more, encryption, install],
+  miui: ['Пароли и безопасность', 'Конфиденциальность', encryption, install],
+  samsung: [secure, 'Другие параметры безопасности', 'Установить из хранилища устройства'],
+  pixel: [secure, more, encryption, install],
+  huawei: ['Безопасность', 'Другие настройки', encryption, storage],
+  oppo: ['Безопасность', 'Хранилище учётных данных', 'Установить сертификаты из хранилища'],
+  oneplus: ['Пароль и безопасность', 'Безопасность системы', 'Хранилище учётных данных', storage],
+  motorola: ['Безопасность', 'Дополнительно', encryption, install],
+  other: ['Поиск в настройках', 'Введите «сертификат»', install],
+};
+const hints = {
+  hyperos: 'Откройте «Конфиденциальность» именно внутри раздела с отпечатками. Телефон может запросить код блокировки.',
+  samsung: 'В ранних версиях One UI начните с раздела «Биометрия и безопасность».',
+  pixel: 'В некоторых версиях второй пункт называется «Другие настройки безопасности».',
+  oneplus: 'В новых версиях ищите «Хранилище учётных данных» в дополнительных настройках безопасности и конфиденциальности.',
+};
+
+function showRoute() {
+  const brand = el('brand').value;
+  el('xiaomi').hidden = brand !== 'xiaomi';
+  const key = brand === 'xiaomi' ? el('system').value : brand;
+  el('directions').hidden = el('finish').hidden = !key;
+  if (!key) return;
+  const steps = [...routes[key], 'Сертификат центра сертификации (ЦС)'];
+  el('path').replaceChildren(...steps.map(step => {
+    const item = document.createElement('li');
+    item.textContent = step;
+    return item;
+  }));
+  el('hint').textContent = hints[key] || 'Названия пунктов зависят от версии Android.';
+}
+el('brand').addEventListener('change', showRoute);
+el('system').addEventListener('change', showRoute);
+window.addEventListener('pageshow', showRoute);
+
+let sequence = 0, download;
+async function verify() {
+  const version = ++sequence;
+  if (download) URL.revokeObjectURL(download);
+  el('save').removeAttribute('href');
+  el('save').hidden = el('result').hidden = el('error').hidden = el('guide').hidden = true;
+  el('file').textContent = 'проверенный файл .crt';
+  el('notice').hidden = false;
+  const fragment = location.hash;
+  if (!fragment) {
+    el('notice').textContent = 'Для скачивания отсканируйте первый QR-код на своём ПК. Если файл уже скачан, переходите к выбору телефона.';
+    el('guide').hidden = false;
+    return;
+  }
+  el('notice').textContent = 'Проверяем сертификат…';
+  try {
+    history.replaceState(null, '', location.pathname);
+    check(window.isSecureContext && window.top === window && !location.search);
+    const parts = /^#v1\.([A-Za-z0-9_-]{640,760})\.([A-Za-z0-9_-]{43})$/.exec(fragment);
+    check(parts);
+    const bytes = Uint8Array.from(atob(parts[1].replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0));
+    check(encode(bytes) === parts[1]);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    check(encode(new Uint8Array(digest)) === parts[2]);
+    const id = await certificateId(bytes);
+    if (version !== sequence) return;
+    const filename = 'GameRemote-' + id + '.crt';
+    download = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+    el('name').textContent = el('file').textContent = filename;
+    el('save').download = filename;
+    el('save').href = download;
+    el('save').hidden = el('result').hidden = el('guide').hidden = false;
+    el('notice').hidden = true;
+  } catch {
+    if (version !== sequence) return;
+    el('notice').hidden = true;
+    el('error').textContent = 'Проверка не пройдена. Файл не создан. Проверьте дату на телефоне и повторно отсканируйте QR-код в Chrome с экрана своего ПК.';
+    el('error').hidden = false;
+  }
+}
+window.addEventListener('hashchange', verify);
+verify();
+</script>
+</body>
+</html>

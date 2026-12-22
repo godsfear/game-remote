@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Трекинг · Game Remote</title>
+<link rel="stylesheet" href="/style.css">
+<main class="monitor">
+  <header><span class="brand">GAME REMOTE</span><span>Эксперимент</span><span class="badge" id="state">Ожидание камеры</span></header>
+  <div id="steps" hidden aria-label="Настройка Android">
+    <span>1 · Передача</span><span>2 · Установка</span><span>3 · Подключение</span>
+  </div>
+  <section id="setup" hidden>
+    <div>
+      <div id="transfer" hidden>
+        <h1>Сертификат для Android</h1>
+        <p>Первый QR-код содержит публичный сертификат этого ПК. Интернет на телефоне нужен для загрузки страницы проверки.</p>
+        <ol>
+          <li>Отсканируйте код с этого экрана и откройте в Chrome страницу <b>godsfear.github.io/game-remote/</b>.</li>
+          <li>Браузер автоматически проверит SHA-256 и подпись сертификата. Нажмите <b>«Скачать сертификат»</b>.</li>
+          <li>Когда файл .crt появится в загрузках телефона, перейдите к установке.</li>
+        </ol>
+        <p class="small">Сканируйте код только со своего ПК. Подмена всего QR-кода не обнаруживается по SHA-256. Android может доверять этому центру и на других сайтах.</p>
+        <details id="fallback">
+          <summary>Если загрузка или проверка недоступна</summary>
+          <p>Не отключайте защиту Chrome. Сохраните файл на ПК и передайте его по защищённому каналу между своими устройствами.</p>
+          <a id="export" download href="/tracking-ca.crt">Скачать на ПК ↓</a>
+        </details>
+        <div class="toolbar">
+          <button class="accent" id="sent">Файл на телефоне →</button>
+          <button id="skip">Уже установлен</button>
+        </div>
+      </div>
+      <div id="install" hidden>
+        <h1>Установка на телефоне</h1>
+        <ol>
+          <li>На странице скачивания в Chrome выберите производителя телефона. Для Xiaomi, Redmi и POCO уточните версию системы — HyperOS или MIUI.</li>
+          <li>Пройдите по подсказкам на телефоне или найдите <b>«Установка сертификатов»</b> через поиск в настройках Android.</li>
+          <li>Выберите <b>«Сертификат ЦС» (CA)</b>. Подтвердите установку на личном устройстве и выберите полученный файл .crt. Вариант «Wi-Fi» относится к подключению к сети.</li>
+          <li>Проверьте название центра в разделе «Доверенные учётные данные» → «Пользовательские».</li>
+        </ol>
+        <div class="toolbar">
+          <button id="back">← Назад</button>
+          <button class="accent" id="installed">Установил, к QR-коду →</button>
+        </div>
+      </div>
+      <div id="pair">
+      <h1>Трекинг головы и взгляда</h1>
+      <div id="wifi">
+        <ol>
+          <li>Подключите телефон к той же домашней сети, что и ПК.</li>
+          <li>Отсканируйте QR-код и откройте ссылку в Chrome.</li>
+          <li>Нажмите <b>«Включить фронтальную камеру»</b> и разрешите доступ.</li>
+        </ol>
+        <details><summary>Если страница не открывается</summary>
+          <p>Выберите адрес домашней сети под QR-кодом и отсканируйте его снова. При предупреждении Chrome остановитесь. Проверьте время на обоих устройствах, центр в пользовательских сертификатах Android и откройте ссылку заново в Chrome.</p>
+          <p>SHA-256 сертификата сервера</p><code id="fingerprint"></code>
+        </details>
+      </div>
+      <div id="usb" hidden>
+        <p>Подключите Android по USB с отладкой. В Chrome на ПК откройте <code>chrome://inspect/#devices</code> и выберите <b>Port forwarding</b>.</p>
+        <p>Добавьте <code id="port"></code>, включите проброс и нажмите <b>Done</b>. В Chrome на телефоне откройте <code id="short"></code> или отсканируйте QR-код.</p>
+      </div>
+      <p id="connection" role="status" hidden></p>
+      <button id="again" hidden>Настроить сертификат</button>
+      <p>Закрепите телефон у монитора. Камера может смотреть сбоку или снизу, если хорошо видны оба глаза.</p>
+      <p class="small">Видео остаётся на телефоне. Игра не получает команды. При отключении камеры калибровка сбрасывается, полученные результаты остаются до новой установки центра.</p>
+      </div>
+    </div>
+    <aside>
+      <section id="certLink" hidden>
+        <h2>Скачать на телефон</h2>
+        <img id="certQR" alt="QR-код с публичным сертификатом и его SHA-256">
+        <p id="certState" role="status">Автоматическая проверка на телефоне</p>
+        <button id="enlarge">Увеличить QR-код</button>
+        <dialog id="zoom" aria-label="Увеличенный QR-код">
+          <img id="zoomQR" alt="Увеличенный QR-код сертификата">
+          <button>Закрыть · Esc</button>
+        </dialog>
+      </section>
+      <section id="card" hidden>
+        <h2>Корневой сертификат</h2>
+        <p id="caName"></p>
+        <p class="small">Закрытый ключ остаётся на ПК.</p>
+        <p id="filename"></p>
+        <details class="digest">
+          <summary>Показать SHA-256 файла</summary>
+          <code id="sha"></code>
+          <button id="copy">Копировать отпечаток</button>
+        </details>
+        <p class="small" id="validity"></p>
+        <details>
+          <summary>Как удалить доверие</summary>
+          <p>На телефоне откройте пользовательские сертификаты в разделе «Доверенные учётные данные». Сверьте имя центра выше и удалите только его. Удаление файла из загрузок не отменяет доверие.</p>
+        </details>
+      </section>
+      <div id="cameraLink">
+      <img id="qr" alt="Одноразовый QR-код подключения камеры">
+      </div>
+      <div id="networks"><label for="address">Адрес ПК в домашней сети</label>
+        <select id="address"></select>
+      </div>
+      <a target="_blank" rel="noreferrer" id="link">Открыть камеру на этом ПК ↗</a>
+    </aside>
+  </section>
+  <section id="tuning" hidden role="status">
+    <h1>Подбор режима камеры</h1>
+    <p id="cameraGuide"></p>
+    <button id="confirmCamera" class="accent" hidden>Я готов · Начать подбор</button>
+    <p id="cameraError" role="alert" hidden>Не удалось запустить подбор. Проверьте подключение и повторите.</p>
+    <progress id="cameraProgress"></progress>
+    <p id="candidate"></p>
+    <p class="small">После сравнения можно будет запустить калибровку.</p>
+  </section>
+  <!-- Outside the measuring desk: the results stay when the camera is lost. -->
+  <div id="report" hidden>
+    <div class="heading"><h2>Результаты</h2><button id="download">Сохранить замеры · JSON</button></div>
+    <p id="stale" role="status" hidden>Калибровка сброшена. Это замеры, сделанные до сброса. Сохраните их: новая установка центра их заменит.</p>
+    <p id="headResult"></p>
+    <p id="calibrationResult"></p>
+    <p id="eyeResult"></p>
+    <table hidden><thead><tr><th>Цель</th><th>Оценка</th><th>С поправкой</th><th>По X / Y</th><th>Без поправки</th><th>От диагонали</th><th>Ячейка 3×2</th></tr></thead><tbody></tbody></table>
+  </div>
+  <section id="desk" hidden>
+    <div class="heading"><h1>Измерения</h1><span id="rate"></span></div>
+    <details id="modes" hidden>
+      <summary id="chosen"></summary>
+      <p id="initialMode"></p>
+      <ul id="trials"></ul>
+      <p class="small">Для нового подбора остановите и снова включите камеру на телефоне. Сначала сохраните замеры.</p>
+    </details>
+    <div class="toolbar" id="cycle">
+      <button id="all" class="accent">Пройти всё</button>
+      <label><input id="voice" type="checkbox" checked> Голосовые подсказки</label>
+      <button id="listen">Проверить звук</button>
+      <span id="voiceState" role="status" class="small"></span>
+    </div>
+    <p class="small">Центр → проверка головы → 6 движений с фиксацией взгляда → 9 точек → проверка на 6 новых точках. Новый цикл заменит прежние замеры.</p>
+    <p id="message" role="status"></p>
+    <div class="toolbar">
+      <button class="accent" id="zero">1. Задать центр</button>
+      <button id="turn">Проверить голову</button>
+      <button id="train">2. Калибровать взгляд</button>
+      <button id="test">3. Проверить взгляд</button>
+      <button id="free">Свободный режим</button>
+    </div>
+    <div class="stats">
+      <div>Поворот <strong id="yaw">—</strong></div>
+      <div>Наклон вверх / вниз <strong id="pitch">—</strong></div>
+      <div>Крен <strong id="roll">—</strong></div>
+      <div>Взгляд X / Y <strong id="gaze">—</strong></div>
+    </div>
+    <details open>
+      <summary>Как измерять</summary>
+      <p>Поставьте телефон там, где удобно пользоваться пультом. Оба глаза должны быть видны. До начала выберите размер окна. Сядьте как обычно и задайте центр, глядя прямо.</p>
+      <p><b>Шаг 2.</b> Оставайтесь в привычной позе, можно полулёжа. Смотрите в центр и двигайте головой на 4–11° по подсказкам. Ориентир — 6–8°. Поворачивайте голову естественно. Небольшой сопутствующий наклон допустим. Удерживайте позу до заполнения кольца. Затем вернитесь в исходное положение и следите за девятью точками.</p>
+      <p><b>Шаг 3.</b> Смотрите на шесть новых точек. Можно слегка двигать головой в пределах калибровки. Сравните ошибку с поправкой и без неё. Сохраните отчёт до повторной калибровки.</p>
+      <p>После перемещения телефона или кресла повторите шаги 1 и 2. «Проверить голову» отдельно измеряет возврат в центр.</p>
+    </details>
+  </section>
+  <footer><button id="shutdown">Завершить эксперимент</button></footer>
+</main>
+<div id="field" hidden>
+  <div id="phase" hidden></div>
+  <div id="instruction"></div>
+  <div id="cue" hidden></div>
+  <div id="target"></div>
+  <div id="cursor" hidden></div>
+  <div id="bottom"><span id="hint"></span><button id="cancel">Выйти · Esc</button></div>
+</div>
+<script type="module" src="/monitor.js"></script>
+</html>
