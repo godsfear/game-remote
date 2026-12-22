@@ -27,6 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tracking = ["cryptography>=44", "pywin32>=308; sys_platform == 'win32'"]
 dev = [
     "pytest>=8",
     "httpx>=0.27",

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Камера · Game Remote</title>
+<link rel="stylesheet" href="/style.css">
+<main class="phone">
+  <header><span class="brand">GAME REMOTE</span><span>Камера</span></header>
+  <h1>Положение телефона</h1>
+  <p>Закрепите телефон у монитора. Лицо должно быть видно целиком, оба глаза хорошо освещены.</p>
+  <div class="preview">
+    <video playsinline muted autoplay></video>
+    <div class="guide"></div>
+    <span class="badge" id="rate">— кадр/с</span>
+  </div>
+  <p id="state" role="status">Видео обрабатывается на телефоне. На ПК передаются только измерения.</p>
+  <p id="mode" class="small"></p>
+  <label><input type="checkbox" id="autoMode" checked> Подобрать режим после подтверждения на ПК</label>
+  <button id="start" class="accent">Включить фронтальную камеру</button>
+  <button id="stop" hidden>Остановить камеру</button>
+  <p class="small">Оставьте страницу открытой. Калибровка и результаты появятся на мониторе ПК.</p>
+</main>
+<script type="module" src="/phone.js"></script>
+</html>

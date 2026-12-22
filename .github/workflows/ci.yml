@@ -28,7 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      # tracking: the CA of the experiment in tools/tracking, its tests need Windows DPAPI.
+      - run: pip install -e ".[dev,tracking]"
       - run: pytest -q
 
   browser:
@@ -53,6 +54,32 @@ jobs:
           name: screenshots
           path: screenshots
           if-no-files-found: ignore
+
+  tracking:
+    # The experiment in tools/tracking, see docs/tracking.md. On Windows: the page
+    # check makes a real root, and its key lives under DPAPI.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -e ".[tracking]"
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install chromium
+      # MediaPipe and its model, about 11 MB, pinned by SHA-256 in ASSETS of
+      # tools/tracking_lab.py. The key names what is pinned there and changes only
+      # with it: any other edit of that file must not send the job to two foreign
+      # servers again. A stale cache costs nothing, the lab checks the sums itself.
+      - uses: actions/cache@v4
+        with:
+          path: build/tracking
+          key: tracking-tasks-vision-0.10.32-face-landmarker-float16-1
+      - run: node tests/browser/tracking_pages.js
+      - run: node tests/browser/tracking.js
 
   build-exe:
     runs-on: windows-latest
